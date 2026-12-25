@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,11 @@ class ContentWorkflowTests(unittest.TestCase):
         checker = ROOT / "scripts/check-content-workflow-contract.py"
         self.assertTrue(checker.is_file(), "missing independent content contract")
         return runpy.run_path(str(checker))
+
+    def case(self, name):
+        fixture = json.loads(FIXTURE.read_text())
+        return next(c for c in fixture["positive_cases"] + fixture["negative_cases"]
+                    if c["id"] == name)
 
     def test_creator_without_engineering(self):
         for harness in ("codex", "claude", "cursor"):
@@ -94,8 +100,7 @@ class ContentWorkflowTests(unittest.TestCase):
 
     def test_bilingual_preview_requires_both_voice_timings(self):
         evaluate = self.contract()["evaluate"]
-        fixture = json.loads(FIXTURE.read_text())
-        case = next(c for c in fixture["positive_cases"] if c["id"] == "benchmark-reel-bilingual")
+        case = self.case("benchmark-reel-bilingual")
         shots = case["previews"]
         shots["es"]["cut_seconds"] = shots["en"]["voice_seconds"]
         self.assertEqual(evaluate(case)["readiness"], "blocked")
@@ -120,8 +125,7 @@ class ContentWorkflowTests(unittest.TestCase):
 
     def test_final_requires_each_check_and_matching_hash(self):
         evaluate = self.contract()["evaluate"]
-        fixture = json.loads(FIXTURE.read_text())
-        case = next(c for c in fixture["positive_cases"] if c["id"] == "verified-master")
+        case = self.case("verified-master")
         master = evaluate(case)
         self.assertEqual(master["readiness"], "final")
         self.assertTrue({"language", "sha256", "qa", "claims", "readiness", "pending"} <= master.keys())
@@ -135,6 +139,74 @@ class ContentWorkflowTests(unittest.TestCase):
                 self.assertFalse(blocked["publishable"])
         for digest in ("", "invalid", "0" * 64):
             self.assertFalse(evaluate(dict(case, sha256=digest))["publishable"])
+
+    def test_master_qa_is_language_specific(self):
+        evaluate = self.contract()["evaluate"]
+        case = self.case("verified-master")
+        for changes in ({"language": "en"}, {"qa_language": "en"}, {"qa_language": None},
+                        {"language": " ", "qa_language": " "}):
+            with self.subTest(changes=changes):
+                result = evaluate(dict(case, **changes))
+                self.assertEqual(result["readiness"], "blocked")
+                self.assertIn("language", result["pending"])
+                self.assertFalse(result["publishable"])
+        self.assertEqual(evaluate(dict(case, language="en", qa_language="en"))["readiness"],
+                         "final")
+
+    def test_benchmark_protocol_alone_is_not_proof(self):
+        case = self.case("unverified-benchmark")
+        case["evidence"].append("benchmark-protocol")
+        result = self.contract()["evaluate"](case)
+        self.assertEqual(result["readiness"], "blocked")
+        self.assertEqual(result["pending"], ["benchmark-claims", "benchmark-measurements"])
+        self.assertFalse(result["publishable"])
+
+    def benchmark_master(self):
+        case = self.case("unverified-benchmark")
+        preview = self.case("benchmark-reel-bilingual")
+        case["evidence"].append("benchmark-protocol")
+        case["benchmark_claims"] = preview["benchmark_claims"]
+        case["measurements"] = preview["measurements"]
+        return case
+
+    def test_benchmark_requires_independent_claim_approval(self):
+        evaluate = self.contract()["evaluate"]
+        case = self.benchmark_master()
+        self.assertEqual(evaluate(case)["readiness"], "final")
+        without_protocol = [item for item in case["evidence"] if item != "benchmark-protocol"]
+        self.assertEqual(evaluate(dict(case, evidence=without_protocol))["pending"],
+                         ["benchmark-protocol"])
+        for change in ({"status": "blocked"}, {"status": "stale"}, {"status": None},
+                       {"public_safe": "blocked"}, {"public_safe": None}):
+            with self.subTest(change=change):
+                invalid = deepcopy(case)
+                invalid["benchmark_claims"]["B1"].update(change)
+                self.assertEqual(evaluate(invalid)["pending"], ["benchmark-claims"])
+        for ids in ([], ["B2"], ["B1", "B2"]):
+            with self.subTest(ids=ids):
+                self.assertEqual(evaluate(dict(case, claims=ids))["readiness"], "blocked")
+
+    def test_benchmark_recomputes_claim_from_repeated_runs(self):
+        evaluate = self.contract()["evaluate"]
+        case = self.benchmark_master()
+        for change in ({"command": " "}, {"source": None}, {"statistic": "best"},
+                       {"candidate_config": case["measurements"]["B1"]["baseline_config"]},
+                       {"warmups": -1}, {"baseline_ms": [135]}, {"candidate_ms": []},
+                       {"candidate_ms": [0, 100, 101]}, {"baseline_ms": [True, 135, 137]},
+                       {"candidate_ms": [100, 102, 103]}):
+            with self.subTest(change=change):
+                invalid = deepcopy(case)
+                invalid["measurements"]["B1"].update(change)
+                self.assertEqual(evaluate(invalid)["pending"], ["benchmark-measurements"])
+        self.assertFalse(evaluate(dict(case, measurements={}))["publishable"])
+        case["benchmark_claims"]["B1"]["speedup_percent"] = 36
+        self.assertFalse(evaluate(case)["publishable"])
+        case["measurements"]["B1"]["baseline_ms"] = [137, 134, 136]
+        self.assertEqual(evaluate(case)["readiness"], "final")
+
+    def test_master_reports_simulation_only(self):
+        result = self.contract()["evaluate"](self.case("verified-master"))
+        self.assertIs(result.get("simulation"), True)
 
 
 if __name__ == "__main__":

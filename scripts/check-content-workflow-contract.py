@@ -4,6 +4,7 @@
 import json
 import re
 from pathlib import Path
+from statistics import median
 
 import yaml
 
@@ -144,19 +145,69 @@ MASTER_CHECKS = {
 }
 
 
+def supports_speedup(measurement: dict, percent: int) -> bool:
+    """Recompute the synthetic fixture's median speedup, not elapsed-time reduction."""
+    if not isinstance(measurement, dict) or type(percent) is not int or percent <= 0:
+        return False
+    for key in ("scope", "source", "machine", "command", "runtime", "package_manager",
+                "baseline_config", "candidate_config"):
+        value = measurement.get(key)
+        if not isinstance(value, str) or not value.strip():
+            return False
+    if measurement["baseline_config"].strip() == measurement["candidate_config"].strip():
+        return False
+    warmups = measurement.get("warmups")
+    if type(warmups) is not int or warmups < 0 or measurement.get("statistic") != "median":
+        return False
+    baseline = measurement.get("baseline_ms")
+    candidate = measurement.get("candidate_ms")
+    for runs in (baseline, candidate):
+        if not isinstance(runs, list) or len(runs) < 3:
+            return False
+        if any(type(ms) is not int or ms <= 0 for ms in runs):
+            return False
+    return (len(baseline) == len(candidate)
+            and median(baseline) * 100 == median(candidate) * (100 + percent))
+
+
+def benchmark_blockers(case: dict) -> set[str]:
+    ids = case.get("claims")
+    ledger = case.get("benchmark_claims")
+    measurements = case.get("measurements")
+    if (not isinstance(ids, list) or not ids
+            or not all(isinstance(key, str) and key.strip() for key in ids)
+            or not isinstance(ledger, dict)):
+        return {"benchmark-claims"}
+    pending = set()
+    for key in ids:
+        claim = ledger.get(key)
+        if not isinstance(claim, dict):
+            pending.add("benchmark-claims")
+            continue
+        if claim.get("status") != "ready" or claim.get("public_safe") != "approved":
+            pending.add("benchmark-claims")
+        if not isinstance(measurements, dict) or not supports_speedup(
+                measurements.get(key), claim.get("speedup_percent")):
+            pending.add("benchmark-measurements")
+    return pending
+
+
 def evaluate(case: dict) -> dict:
+    """Simulate readiness only. P09 owns A9 media verification."""
     scope = case["scope"]
     if scope == "edit":
-        return {"readiness": "direct", "previews": [], "publishable": False}
+        return {"simulation": True, "readiness": "direct", "previews": [], "publishable": False}
     evidence = set(case["evidence"])
     required = {"source-ledger", "claim-ledger", "freshness"}
-    if case.get("benchmark"):
-        required.add("benchmark-protocol")
     if scope != "script":
         required.add("shot-matrix")
     if scope == "master":
         required.update(MASTER_CHECKS)
     pending = required - evidence
+    if case.get("benchmark") or "benchmark_claims" in case:
+        if "benchmark-protocol" not in evidence:
+            pending.add("benchmark-protocol")
+        pending.update(benchmark_blockers(case))
     previews = []
     readiness = "script"
     digest = case.get("sha256")
@@ -170,7 +221,8 @@ def evaluate(case: dict) -> dict:
     elif scope == "master":
         if not re.fullmatch("[0-9a-f]{64}", digest or "") or digest != case.get("qa_sha256"):
             pending.add("sha256")
-        if not case.get("language"):
+        language = case.get("language")
+        if not isinstance(language, str) or not language.strip() or language != case.get("qa_language"):
             pending.add("language")
         readiness = "final"
     if case.get("placeholder"):
@@ -179,6 +231,7 @@ def evaluate(case: dict) -> dict:
     if pending and not (case.get("placeholder") and pending == {"camera"}):
         readiness = "blocked"
     return {
+        "simulation": True,
         "language": case.get("language"), "sha256": digest, "qa": sorted(evidence),
         "claims": case.get("claims", []), "readiness": readiness, "pending": sorted(pending),
         "previews": previews, "publishable": readiness == "final",
@@ -238,4 +291,4 @@ def validate_contract(root: Path = ROOT) -> None:
 
 if __name__ == "__main__":
     validate_contract()
-    print("Content workflow contract is valid.")
+    print("Content workflow contract is valid (synthetic simulation only; no media verified).")

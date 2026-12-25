@@ -10,6 +10,25 @@
       "languages": ["en", "es"],
       "benchmark": true,
       "claims": ["B1"],
+      "benchmark_claims": {
+        "B1": {"status": "ready", "public_safe": "approved", "speedup_percent": 35}
+      },
+      "measurements": {
+        "B1": {
+          "scope": "synthetic clean build",
+          "source": "fixture-project-v1",
+          "machine": "fixture-runner-v1",
+          "command": "npm run build",
+          "runtime": "node-22.0.0",
+          "package_manager": "npm-10.5.1",
+          "baseline_config": "BUILD_WORKERS=1",
+          "candidate_config": "BUILD_WORKERS=2",
+          "warmups": 1,
+          "statistic": "median",
+          "baseline_ms": [137, 134, 135],
+          "candidate_ms": [99, 102, 100]
+        }
+      },
       "evidence": ["source-ledger", "claim-ledger", "freshness", "benchmark-protocol", "shot-matrix"],
       "previews": {
         "en": {"line": "We timed both builds.", "voice_seconds": 3, "cut_seconds": 3},
@@ -30,6 +49,7 @@
       "request": "Verify a Spanish master with spoken captions and footage.",
       "scope": "master",
       "language": "es",
+      "qa_language": "es",
       "claims": ["C1"],
       "sha256": "61b41eab59d57f06f0f84699663f1793fd36199c19a1ebc367a6196c07c6b2a0",
       "qa_sha256": "61b41eab59d57f06f0f84699663f1793fd36199c19a1ebc367a6196c07c6b2a0",
@@ -57,7 +77,11 @@
       "request": "Claim a 35% speedup without measurements.",
       "scope": "master",
       "language": "es",
+      "qa_language": "es",
       "claims": ["B1"],
+      "benchmark_claims": {
+        "B1": {"status": "blocked", "public_safe": "blocked", "speedup_percent": 35}
+      },
       "sha256": "61b41eab59d57f06f0f84699663f1793fd36199c19a1ebc367a6196c07c6b2a0",
       "qa_sha256": "61b41eab59d57f06f0f84699663f1793fd36199c19a1ebc367a6196c07c6b2a0",
       "evidence": ["source-ledger", "claim-ledger", "freshness", "shot-matrix", "visual-approval", "camera", "b-roll", "motion-text", "compiled-output", "full-decode", "probe", "audio", "sync", "captions", "caption-face-safety", "color", "framing", "final-claim-reconciliation"],
@@ -81,6 +105,7 @@
       "request": "Review a master missing subtitles on the hook.",
       "scope": "master",
       "language": "es",
+      "qa_language": "es",
       "claims": ["C1"],
       "sha256": "61b41eab59d57f06f0f84699663f1793fd36199c19a1ebc367a6196c07c6b2a0",
       "qa_sha256": "61b41eab59d57f06f0f84699663f1793fd36199c19a1ebc367a6196c07c6b2a0",
