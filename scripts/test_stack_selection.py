@@ -106,7 +106,8 @@ class SelectionTests(unittest.TestCase):
         shared = self.target / "shared"
         shared.mkdir(parents=True)
         (shared / "original").write_text("original")
-        self.run_command("install", "--workflow", "direct", "--workflow", "second", "--force")
+        self.run_command("install", "--workflow", "direct", "--workflow", "second",
+                         "--skill", "shared", "--force")
         before = self.receipt()
         (self.root / "skills/shared/change").write_text("new")
         preview = self.run_command("update", "--workflow", "direct", "--dry-run", success=False)
@@ -124,13 +125,13 @@ class SelectionTests(unittest.TestCase):
         self.run_command("uninstall", "--all")
         self.assertEqual((shared / "original").read_text(), "original")
 
-    def test_force_only_covers_explicit_units_and_workflow_closures(self):
+    def test_force_only_covers_explicit_units(self):
         for name in ("shared", "second"):
             manual = self.target / name
             manual.mkdir(parents=True)
             (manual / "original").write_text("mine")
         before = self.package.tree_digest(self.target)
-        args = ("--workflow", "direct", "--profile", "two", "--force")
+        args = ("--workflow", "direct", "--profile", "two", "--skill", "shared", "--force")
         error = self.run_command("install", *args, success=False)
         self.assertIn("--skill second", error)
         self.assertEqual(self.package.tree_digest(self.target), before)

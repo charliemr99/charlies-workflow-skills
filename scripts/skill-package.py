@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import stack_state
-from skill_relationships import catalog, load_manifest, resolve_bundled_closure, validate_entry
+from skill_relationships import catalog, load_manifest, validate_entry
 from stack_selection import Doc, HISTORICAL, plan_change
 from stack_state import tree_digest
 
@@ -286,6 +286,11 @@ def _check_external(target: Path, entry: Doc) -> None:
         )
 
 
+def catalog_digest(entry: Doc) -> str:
+    metadata = {key: value for key, value in entry.items() if key != "source_digest"}
+    return hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
+
+
 def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], harness: str) -> Doc:
     other_roots = [Path.home() / (".claude" if harness == "claude" else ".agents") / "skills"]
     if harness == "codex":
@@ -318,10 +323,9 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
             index.write_text(json.dumps({"entries": pinned}, sort_keys=True) + "\n", encoding="utf-8")
         _add_package_documents(staged)
         adapt_explicit_skill(staged, harness, entry["activation"]["implicit"])
-        metadata = {key: value for key, value in entry.items() if key != "source_digest"}
         units[name] = {
             "source_digest": tree_digest(source), "installed_digest": tree_digest(staged),
-            "catalog_digest": hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest(),
+            "catalog_digest": catalog_digest(entry),
             **extra,
         }
     return units
@@ -474,13 +478,9 @@ def _change(args: argparse.Namespace, command: str) -> int:
         run_id = uuid.uuid4().hex
         replacements = set()
         if getattr(args, "force", False):
-            # Defaults and profiles select units to install, not manual copies to overwrite.
+            # Only literal selectors authorize replacement, never defaults, profiles or dependencies.
             replacements.update(args.skill or [])
-            workflows = set(request["workflows"]) | {
-                name for name in replacements if entries[name]["kind"] == "workflow"
-            }
-            if workflows:
-                replacements.update(resolve_bundled_closure(manifest, sorted(workflows)))
+            replacements.update(args.workflow or [])
         operations = _operations(target, staging, plan, receipt, run_id, replacements)
         following = plan["next_receipt"]
         print("resolved skills: " + ", ".join((following or {}).get("resolved_skills", [])))

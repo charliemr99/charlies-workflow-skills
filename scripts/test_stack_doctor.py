@@ -1,5 +1,6 @@
 """Synthetic legacy installations. Never inspect the developer's skill roots."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from skill_relationships import load_manifest
+from skill_relationships import catalog, load_manifest
 import stack_doctor as doctor
 from test_skill_package import RECEIPT, ROOT, load_package_module
 
@@ -117,6 +118,41 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(PACKAGE.tree_digest(target), before)
         self.assertEqual(json.loads(path.read_text())["skills"][0], expected)
 
+    def test_historical_content_is_independent_of_engineering_updates(self):
+        from stack_selection import HISTORICAL, plan_change
+
+        # The content_pr revision in stack-baseline.json shipped the engineering edge.
+        data = FIXTURE.with_name("manifest-v1-content.json").read_bytes()
+        historical = json.loads(data)
+        content = catalog(historical)["entries"][CONTENT]
+        self.assertEqual(content["dependencies"]["bundled"], ["charlies-workflow"])
+        self.receipt["package_version"] = historical["package_version"]
+        for record in self.receipt["skills"]:
+            root = self.target / record["name"]
+            (root / "PACKAGE_MANIFEST.json").write_bytes(data)
+            record["installed_digest"] = PACKAGE.tree_digest(root)
+        self.path.write_text(json.dumps(self.receipt))
+
+        manifest = load_manifest()
+        plan = doctor.plan_migration(self.target, manifest)
+        self.assertEqual(plan["conflicts"], [])
+        migrated = plan["next_receipt"]
+        self.assertEqual(migrated["requested_skills"], [CONTENT])
+        self.assertEqual(migrated["preserved_legacy"], sorted(HISTORICAL))
+        update = plan_change(manifest, migrated, {
+            "command": "update", "skills": HISTORICAL, "harness": "codex",
+        })
+        self.assertEqual(update["conflicts"], [])
+        self.assertEqual({op["name"] for op in update["operations"]}, set(HISTORICAL))
+        units = {unit["name"]: unit for unit in migrated["skills"]}
+        self.assertEqual(units[CONTENT]["bundled"], [])
+        self.assertTrue(all(CONTENT not in units[name]["consumers"] for name in HISTORICAL))
+        self.assertEqual(units[CONTENT]["source"], content["source"])
+        self.assertEqual(units[CONTENT]["catalog_digest"],
+                         hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest())
+        after = next(u for u in update["next_receipt"]["skills"] if u["name"] == CONTENT)
+        self.assertEqual(after, units[CONTENT])
+
     def test_legacy_content_retains_all_originals(self):
         skill = self.target / CONTENT / "SKILL.md"
         clean = skill.read_bytes()
@@ -147,6 +183,7 @@ class DoctorTests(unittest.TestCase):
             record = migrated[old["name"]]
             self.assertEqual({key: record[key] for key in old}, old)
             self.assertEqual(record["package_version"], self.receipt["package_version"])
+            self.assertNotIn("catalog_digest", record)
         self.assertEqual(migrated[CONTENT]["kind"], "workflow")
         self.assertEqual(migrated[CONTENT]["bundled"], [])
         self.assertIn("charlies-workflow", migrated["brainstorming"]["consumers"])
@@ -313,12 +350,14 @@ class DoctorTests(unittest.TestCase):
 
     def test_migration_uses_only_matching_installed_provenance(self):
         record = next(r for r in self.receipt["skills"] if r["name"] == "hallmark")
-        record.update(source={"type": "legacy"}, external_required=[{"name": "old", "version": "1"}])
+        record.update(source={"type": "legacy"}, external_required=[{"name": "old", "version": "1"}],
+                      catalog_digest="0" * 64)
         root = self.target / "hallmark"
         path = root / "PACKAGE_MANIFEST.json"
         manifest = load_manifest()
         installed = next(e for e in manifest["skills"] if e["name"] == "hallmark")
         installed["source"] = {"type": "upstream", "path": "original"}
+        installed["source_digest"] = "1" * 64
         installed["dependencies"]["external_required"] = [{"name": "tool", "version": "2"}]
         path.write_text(json.dumps(manifest))
 
@@ -327,21 +366,29 @@ class DoctorTests(unittest.TestCase):
             self.path.write_text(json.dumps(self.receipt))
             plan = doctor.plan_migration(self.target, self.manifest)
             self.assertEqual(plan["conflicts"], [])
-            return next(r for r in plan["next_receipt"]["skills"] if r["name"] == "hallmark")
+            units = {r["name"]: r for r in plan["next_receipt"]["skills"]}
+            self.assertNotIn("catalog_digest", units["brainstorming"])
+            return units["hallmark"]
 
         unit = migrated()
         self.assertEqual(unit["source"], installed["source"])
         self.assertEqual(unit["external_required"], installed["dependencies"]["external_required"])
+        metadata = {key: value for key, value in installed.items() if key != "source_digest"}
+        self.assertEqual(unit["catalog_digest"],
+                         hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest())
         original = self.home / "original.json"
         path.rename(original)
         path.symlink_to(original)
-        self.assertEqual(migrated()["source"], record["source"])
+        unit = migrated()
+        self.assertEqual(unit["source"], record["source"])
+        self.assertNotIn("catalog_digest", unit)
         path.unlink()
         manifest["package_version"] = "9.9.9"
         path.write_text(json.dumps(manifest))
         unit = migrated()
         self.assertEqual(unit["source"], record["source"])
         self.assertEqual(unit["external_required"], record["external_required"])
+        self.assertNotIn("catalog_digest", unit)
         manifest["package_version"] = self.receipt["package_version"]
         del installed["dependencies"]["bundled"]
         path.write_text(json.dumps(manifest))

@@ -156,7 +156,7 @@ Every successful install writes a receipt under
 `<skills-root>/.charlies-workflow-skills/receipt.json`. With a v2 receipt,
 add selections incrementally; repeating the same install is a no-op.
 To replace an unowned copy, name that unit explicitly with `--skill NAME`
-and preview `--force`. A workflow or profile does not authorize overwriting
+or `--workflow NAME` and preview `--force`. A workflow or profile does not authorize overwriting
 its dependencies. The installer backs up approved replacements.
 Each installed skill also carries package license, third-party notice, and
 manifest provenance files so selective copies remain self-describing.

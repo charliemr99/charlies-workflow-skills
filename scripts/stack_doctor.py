@@ -18,6 +18,7 @@ from skill_relationships import catalog, load_manifest, resolve_bundled_closure
 Doc = dict[str, Any]
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ".charlies-workflow-skills"
+CONTENT = "charlies-content-workflow"
 HARNESSES = ("codex", "claude", "cursor")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DIGEST = re.compile(r"[a-f0-9]{64}")
@@ -308,7 +309,7 @@ def _historical_names() -> set[str]:
 def _upgrade(receipt: Doc, manifest: Doc, installed: Doc) -> Doc:
     resolved = receipt["resolved_skills"]
     requested = receipt["requested_skills"]
-    if "charlies-content-workflow" in resolved and not _historical_names().issubset(resolved):
+    if CONTENT in resolved and not _historical_names().issubset(resolved):
         raise ValueError("incomplete legacy content")
     if set(resolve_bundled_closure(manifest, resolved)) != set(resolved):
         raise ValueError("incomplete closure")
@@ -316,19 +317,26 @@ def _upgrade(receipt: Doc, manifest: Doc, installed: Doc) -> Doc:
     preserved = [name for name in resolved if name not in requested]
     updated = dict(receipt, schema_version=2, profiles={}, preserved_legacy=preserved, skills=[])
     for old in receipt["skills"]:
-        metadata = installed.get(old["name"], {})
-        entry = metadata or current[old["name"]]
+        name = old["name"]
+        metadata = installed.get(name, {})
+        entry = metadata or current[name]
         explicit = entry.get("activation", {}).get("role") == "explicit-entry"
-        updated["skills"].append({
+        # The legacy content overlay keeps its historical pin, but engineering
+        # survives independently through preserved_legacy, not a consumer edge.
+        unit = {
             **old,
             "kind": old.get("kind", entry.get("kind", "workflow" if explicit else "helper")),
-            "bundled": old.get("bundled", entry["dependencies"]["bundled"]),
+            "bundled": [] if name == CONTENT else old.get("bundled", entry["dependencies"]["bundled"]),
             "external_required": metadata.get("dependencies", {}).get(
                 "external_required", old.get("external_required", [])
             ),
             "package_version": receipt["package_version"],
             "source": metadata.get("source", old.get("source")),
-        })
+        }
+        unit.pop("catalog_digest", None)
+        if metadata:
+            unit["catalog_digest"] = _installer()["catalog_digest"](metadata)
+        updated["skills"].append(unit)
 
     # A no-selection plan computes P04 consumer edges without staging new files.
     try:
@@ -337,7 +345,11 @@ def _upgrade(receipt: Doc, manifest: Doc, installed: Doc) -> Doc:
         if error.name != "stack_selection":
             raise
         # Standalone preview against the historical checkout: all units are roots.
-        closures = {name: resolve_bundled_closure(manifest, [name]) for name in resolved}
+        graph = {"schema_version": 1, "skills": [
+            {"name": unit["name"], "dependencies": {"bundled": unit["bundled"]}}
+            for unit in updated["skills"]
+        ]}
+        closures = {name: resolve_bundled_closure(graph, [name]) for name in resolved}
         for record in updated["skills"]:
             record["consumers"] = sorted(
                 root for root, names in closures.items()

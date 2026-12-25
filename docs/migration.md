@@ -57,9 +57,13 @@ integrated installer with migration support. Check `install.sh --help` first.
    unverified original blocks migration.
 2. Review the dry run. The change is **receipt only**: v1 to v2, no file
    operations. It keeps direct requests, installed versions, digests and
-   original backup references. Profiles start empty. Former dependencies
-   become independent roots in `preserved_legacy`. With the independent
-   content catalog, removing content leaves all 13 engineering units.
+   original backup references. Profiles start empty. Only a unit's own
+   verified installed manifest can supply its `catalog_digest`. Migration
+   never pins metadata from the current checkout.
+   A legacy content-only request keeps all 13 engineering units as independent
+   roots in `preserved_legacy`. Content has no bundled engineering dependency
+   in the new receipt, so engineering can be updated separately. The installed
+   content workflow and its metadata remain historical until explicitly updated.
 3. Apply only a clean plan. The installer rechecks the current destination
    and journals the change. Retain the transaction ID for rollback. Do not
    edit files concurrently. Migration does not update the installed workflows.
@@ -69,9 +73,11 @@ integrated installer with migration support. Check `install.sh --help` first.
 
 Manual copies stay unmanaged. To replace one, verify the destination, select
 the specific unit with `--skill NAME`, preview with `--dry-run --force`, then
-authorize that backed-up replacement explicitly. Naming a workflow also
-authorizes its bundled dependencies with `--force`. Defaults and profiles
-alone do not authorize replacements. Never combine this with migration.
+authorize that backed-up replacement explicitly. Name every conflicting unit:
+for example, `--workflow charlies-workflow --skill brainstorming --force`
+also authorizes replacing a manual copy of `brainstorming`. Dependencies,
+defaults and profiles never grant replacement permission. Never combine
+this with migration.
 
 ## Removal
 

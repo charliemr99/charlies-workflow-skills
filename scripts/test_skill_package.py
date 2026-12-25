@@ -113,17 +113,19 @@ class SkillPackageTests(unittest.TestCase):
         finally:
             os.close(fd)
 
-    def test_force_does_not_authorize_historical_defaults(self):
-        target = self.root / "defaults"
-        manual = target / "brainstorming"
-        manual.mkdir(parents=True)
-        (manual / "original").write_text("mine")
+    def test_force_does_not_authorize_defaults_or_workflow_dependencies(self):
         digest = load_package_module().tree_digest
-        before = digest(target)
-        result = self.run_cli("install", "--target-dir", str(target), "--force")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("--skill brainstorming", result.stderr)
-        self.assertEqual(digest(target), before)
+        for selector in ((), ("--workflow", "charlies-workflow"), ("--skill", "charlies-workflow")):
+            with self.subTest(selector=selector):
+                target = self.root / (selector[0] if selector else "defaults")
+                manual = target / "brainstorming"
+                manual.mkdir(parents=True)
+                (manual / "original").write_text("mine")
+                before = digest(target)
+                result = self.run_cli("install", "--target-dir", str(target), *selector, "--force")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--skill brainstorming", result.stderr)
+                self.assertEqual(digest(target), before)
 
     def test_shared_destination_rollback_checks_both_receipt_sides(self):
         target = self.home / ".agents/skills"
