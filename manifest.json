@@ -395,8 +395,7 @@
       "required_resources": [
         "agents/openai.yaml",
         "scripts/routes.py",
-        "references/handoff.md",
-        "references/routing.json"
+        "references/handoff.md"
       ],
       "resources": [],
       "source": {

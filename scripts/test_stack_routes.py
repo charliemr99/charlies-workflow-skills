@@ -63,8 +63,10 @@ class StackRoutes(unittest.TestCase):
         }
         self.caps = {"harness": "codex", "resolved": {}, "available": ["delegation"]}
         self.entries = {}
-        rules = json.loads((SOURCE / "references/routing.json").read_text())
-        for name, rule in rules.items():
+        for entry in INSTALLER.load_manifest(ROOT)["skills"]:
+            if entry["kind"] != "workflow":
+                continue
+            name, rule = entry["name"], entry["routing"]
             self.entries[name] = {
                 "name": name, "kind": "workflow", "routing": rule,
                 "source": {"type": "repository-owned"}, "source_digest": "c" * 64,
@@ -416,6 +418,9 @@ class StackRoutes(unittest.TestCase):
         state = json.loads(path.read_text())
         self.assertEqual(set(state["evidence"]), {"build"})
         self.assertEqual(set(state["approvals"]), {"review"})
+        # A caller cannot drop a saved dependency then reuse the same approval.
+        run["approvals"] = {"review": True}
+        self.assertEqual(self.ask(run=run)["status"], "route")
         run["decisions"]["platform"] = "mobile"
         self.assertEqual(self.ask(run=run)["status"], "route")
         state = json.loads(path.read_text())

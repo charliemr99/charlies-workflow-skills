@@ -276,12 +276,23 @@ def resume(intent: Doc, run: Doc, old: Doc) -> Doc | None:
     return None
 
 
-def retain_checks(checks: Doc, inputs: set[str], changed: set[str]) -> Doc:
+def retain_checks(checks: Doc, previous: Doc, inputs: set[str], changed: set[str]) -> Doc:
     retained = {}
     for key, check in checks.items():
         extra = check.get("depends_on", []) if isinstance(check, dict) else []
         if not isinstance(extra, list) or not all(isinstance(name, str) and name for name in extra):
             raise ValueError("invalid check dependencies")
+        saved = previous.get(key)
+        prior = saved.get("depends_on", []) if isinstance(saved, dict) else []
+        if not set(prior).issubset(extra):
+            # Keep the saved scope across partial resubmissions, including later resumes.
+            extra = sorted(set(extra) | set(prior))
+            if isinstance(check, dict):
+                check = {**check, "depends_on": extra}
+            elif check is True:
+                check = {**saved, "depends_on": extra}
+            else:
+                continue
         dependencies = CHECK_INPUTS.get(key, set()) | set(extra)
         if key in inputs:
             dependencies.add(key)
@@ -324,7 +335,7 @@ def checkpoint(path: Path, old: Doc, run: Doc, intent: Doc, decision: Doc) -> Do
     upgraded = old and owner == old["owner"] and decision["version"] != old["version"]
     for field in ("approvals", "evidence"):
         checks = run.get(field, old.get(field, {}))
-        state[field] = {} if upgraded else retain_checks(checks, inputs, changed)
+        state[field] = {} if upgraded else retain_checks(checks, old.get(field, {}), inputs, changed)
     save(path, state)
     decision["handoff"] = str(path)
     return decision

@@ -101,7 +101,7 @@ checkpoints successfully. A completed handoff cannot route back.
 The installer embeds `references/catalog.json` as `{"entries": {name: entry}}`
 before computing the router's installed digest. Include the full v2 catalog,
 including helper dependencies and uninstalled workflows. Populate each
-workflow's `routing` from the matching key in `routing.json` at catalog build
+workflow's `routing` directly from the package manifest at catalog build
 time. All routing fields are string arrays except `maturity` (string):
 `deliverables`, `positive`, `negative`, `inputs`, `outputs`, `limits` and
 `optional_capabilities`. Required capabilities and harnesses are on the entry.
@@ -116,7 +116,9 @@ installed catalog. Migrated records without this pin remain manageable but
 require an explicit update before delegation. Update Stack and the affected
 workflows together from the same release, including shared consumers.
 
-Per-skill `package_version` overrides the receipt version. For private resources the
+Per-skill `package_version` overrides the receipt version. Mode ships a pinned
+private archive inside its installed wrapper, verified against its receipt
+before extraction outside discovery. For other private resources the
 receipt's `resources` maps each canonical package key to an absolute installed
 `path` and `installed_digest`. A missing proof blocks the route. The installer
 and local receipt are trusted; hashes detect drift, not a forged installation.
