@@ -229,6 +229,44 @@ class PublishingTests(unittest.TestCase):
             self.assertEqual(result["state"]["status"], "blocked")
             self.assertIsNone(result["effect"])
 
+    def test_installed_content_handoff_is_not_publication_consent(self):
+        target = (self.home / "target").resolve()
+        project = self.home / "project"
+        project.mkdir()
+        env = dict(os.environ, HOME=str(self.home))
+        names = ["charlies-stack", "charlies-content-workflow", NAME]
+        subprocess.run([sys.executable, str(ROOT / "scripts/skill-package.py"), "install",
+                        "--target-dir", str(target), "--harness", "codex",
+                        *(arg for name in names for arg in ("--workflow", name))],
+                       env=env, cwd=project, check=True, capture_output=True)
+        run = {"id": "demo", "project": str(project), "goal": "Video and distribution",
+               "scope": "simulate", "artifacts": {}}
+        caps = {"harness": "codex", "available": [],
+                "resolved": {name: str(target / name) for name in names}}
+
+        def route(intent):
+            request = {"intent": dict(intent, invocation="charlies-stack"),
+                       "capabilities": caps, "run": run}
+            response = subprocess.run(
+                [sys.executable, "-IB", str(target / "charlies-stack/scripts/routes.py")],
+                env=env, cwd=project, input=json.dumps(request), capture_output=True,
+                text=True, check=True)
+            return json.loads(response.stdout)
+
+        self.assertEqual(route({"deliverable": "video", "next": "publish"})["workflow"], names[1])
+        run["artifacts"]["master"] = self.digest
+        result = route({"deliverable": "publish", "advance": True})
+        self.assertEqual(result["workflow"], NAME)
+        self.request["handoff"] = json.loads(Path(result["handoff"]).read_text())
+        step = runpy.run_path(str(target / NAME / SCRIPT))["step"]
+        prepared = step(self.request)
+        self.assertEqual(prepared["state"]["status"], "prepared")
+        self.assertIsNone(prepared["effect"])
+        self.file.write_bytes(b"replacement")
+        retry = step(self.request, prepared["state"], confirm=prepared["state"]["review"])
+        self.assertEqual(retry["state"]["status"], "blocked")
+        self.assertIsNone(retry["effect"])
+
     def test_direct_install_and_isolated_cli(self):
         target = self.home / "target"
         env = dict(os.environ, HOME=str(self.home))
