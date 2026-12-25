@@ -108,6 +108,11 @@ def verify(name: str, entries: Doc, records: Doc, receipt: Doc, caps: Doc) -> Do
                     or (harness != "codex" and "disable-model-invocation: true" not in header)):
                 return result("blocked", "Explicit-only adapter required.", missing=[unit])
         for key in entry["resources"]:
+            if unit == MODE and key == "packages/pstack":
+                archive = path / "private/pstack.zip"
+                if hashlib.sha256(archive.read_bytes()).hexdigest() != record["archive_sha256"]:
+                    return result("blocked", "Mode archive mismatch.", missing=[unit])
+                continue
             proof = receipt["resources"][key]
             if tree_digest(Path(proof["path"])) != proof["installed_digest"]:
                 return result("blocked", "Private resource differs from receipt.", missing=[unit])

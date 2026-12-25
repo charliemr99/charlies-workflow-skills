@@ -301,6 +301,13 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
             raise PackageError(f"missing or unsafe source skill: {source}")
         staged = staging / name
         shutil.copytree(source, staged, symlinks=True)
+        extra = {}
+        if name == "charlies-mode":
+            from stack_mode import ARCHIVE_SHA256, REVISION, stage_mode
+            if entry["resources"] != ["packages/pstack"] or entry["source"]["revision"] != REVISION:
+                raise PackageError("Mode resource revision mismatch")
+            stage_mode(staged, ROOT)
+            extra["archive_sha256"] = ARCHIVE_SHA256
         if name == "charlies-stack":
             index = staged / "references/catalog.json"
             pinned = {
@@ -310,7 +317,8 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
             index.write_text(json.dumps({"entries": pinned}, sort_keys=True) + "\n", encoding="utf-8")
         _add_package_documents(staged)
         adapt_explicit_skill(staged, harness, entry["activation"]["implicit"])
-        units[name] = {"source_digest": tree_digest(source), "installed_digest": tree_digest(staged)}
+        units[name] = {"source_digest": tree_digest(source), "installed_digest": tree_digest(staged),
+                       **extra}
     return units
 
 
@@ -436,7 +444,7 @@ def _change(args: argparse.Namespace, command: str) -> int:
             for name in plan["stage"]:
                 entry = entries[name]
                 source = validate_entry(ROOT, entry)
-                if entry["resources"]:
+                if entry["resources"] and name != "charlies-mode":
                     raise PackageError(f"{name}: unmanaged private resource")
                 if not entry["activation"]["implicit"]:
                     meta = source / "agents/openai.yaml"

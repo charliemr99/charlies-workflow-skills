@@ -479,6 +479,68 @@
         "path": "workflows/charlies-content-workflow"
       },
       "notes": "Independent content production. MIT package license and notices accompany the installed workflow."
+    },
+    {
+      "name": "charlies-mode",
+      "category": "workflow",
+      "kind": "workflow",
+      "package_path": "workflows/charlies-mode",
+      "ownership": "third-party-adapted",
+      "license": "MIT",
+      "adapted": true,
+      "activation": {
+        "role": "explicit-entry",
+        "implicit": false
+      },
+      "harnesses": [
+        "codex"
+      ],
+      "capabilities": [
+        "delegation"
+      ],
+      "routing": {
+        "deliverables": [
+          "feature",
+          "project"
+        ],
+        "positive": [
+          "Explicitly coordinate parallel implementations in Mode"
+        ],
+        "negative": [
+          "Installed without opt-in"
+        ],
+        "inputs": [
+          "engineering scope",
+          "explicit choice or enabled local preference"
+        ],
+        "outputs": [
+          "independently verified work"
+        ],
+        "maturity": "experimental",
+        "limits": [
+          "Codex only; requires delegation; keep the private journal separate"
+        ],
+        "optional_capabilities": []
+      },
+      "dependencies": {
+        "bundled": [],
+        "external_optional": [],
+        "external_required": []
+      },
+      "required_resources": [
+        "agents/openai.yaml"
+      ],
+      "resources": [
+        "packages/pstack"
+      ],
+      "source": {
+        "type": "upstream-adapted",
+        "repository": "https://github.com/cursor/plugins",
+        "commit": "2776ddd2355d6d6c8747d3964600f28daf62f049",
+        "path": "pstack",
+        "revision": "dfb45595d31ea5ab77164703fce60982b64c6ecb"
+      },
+      "notes": "Private Mode adaptation. See packages/pstack/PROVENANCE.md and LICENSE; stage with stack_mode.stage_mode before hashing."
     }
   ]
 }

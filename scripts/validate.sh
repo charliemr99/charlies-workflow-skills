@@ -77,6 +77,8 @@ if [[ -z "$SKILLS_DIR" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_selection.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_doctor.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_routes.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_mode.py"
+  "$PYTHON_BIN" -B "$ROOT_DIR/packages/pstack/tests/test_run_state.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_lifecycle_proof.py"
   # Project installs check for shadowing skills under HOME. Keep fixtures isolated.
   (

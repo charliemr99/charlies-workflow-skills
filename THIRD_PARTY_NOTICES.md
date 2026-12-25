@@ -2,6 +2,12 @@
 
 This repository vendors skills from multiple sources. Repo-owned packaging files are MIT licensed under `LICENSE`. Vendored third-party content remains under its original license.
 
+## Charlie's Mode
+
+The private Pstack adaptation includes Lauren Tan's MIT-licensed work.
+See [provenance and changes](packages/pstack/PROVENANCE.md) and the
+[full license](packages/pstack/LICENSE), also included in Mode's private archive.
+
 ## Stack source review (inventory only)
 
 The [source inventory](docs/source-inventory.md) records decisions, not new
