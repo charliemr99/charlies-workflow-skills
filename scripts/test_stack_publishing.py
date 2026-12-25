@@ -157,7 +157,7 @@ class PublishingTests(unittest.TestCase):
         handoff = self.request["handoff"] = {
             "owner": NAME, "deliverable": "publish", "artifacts": {"master": self.digest},
             "version": "1.1.0", "goal": "Demo", "scope": "Simulation", "exclude": [],
-            "decisions": {}, "external": "none", "approvals": {"publish": True},
+            "decisions": {}, "pending": [], "external": "none", "approvals": {"publish": True},
         }
         with patch("time.time", return_value=1800000000):
             prepared = step(self.request)["state"]
@@ -169,10 +169,12 @@ class PublishingTests(unittest.TestCase):
             expired = step(self.request, prepared, confirm=prepared["review"])
             self.assertIsNone(expired["effect"])
             self.assertNotEqual(expired["state"]["review"], prepared["review"])
-        for change in ({"owner": "other"}, {"external": "uncertain"},
+        for change in ({"owner": "other"}, {"external": "uncertain"}, {"pending": None},
                        {"artifacts": {"master": "0" * 64}}, {"exclude": [NAME]}):
             request = dict(self.request, handoff={**handoff, **change})
             self.assertEqual(step(request)["state"]["status"], "blocked")
+        del handoff["pending"]
+        self.assertEqual(step(self.request)["state"]["status"], "blocked")
 
     def test_block_unverified_inputs_and_invalidate_stale_qa(self):
         step = self.reducer()
@@ -217,13 +219,36 @@ class PublishingTests(unittest.TestCase):
             self.assertEqual(result["state"]["status"], "unknown")
             self.assertEqual(result["effect"]["action"], "simulate-lookup")
 
+    def test_corrupt_attempt_cannot_reopen_confirmation(self):
+        step = self.reducer()
+        adapter = SimulatedAdapter()
+        prepared = step(self.request)["state"]
+        review = prepared["review"]
+        attempt = step(self.request, prepared, confirm=review)
+        with self.assertRaises(TimeoutError):
+            adapter.apply(attempt["effect"])
+        unknown = json.loads(json.dumps(attempt["state"]))
+        self.assertEqual(unknown["review"], review)
+        verified = step(self.request, unknown, observation=adapter.remote[review])["state"]
+        for change in (dict(unknown, status="prepared"),
+                       dict(unknown, status="awaiting-confirmation"),
+                       dict(unknown, status="blocked"),
+                       dict(verified, post_ids=["replacement"]),
+                       dict(unknown, batch=[])):
+            with self.subTest(status=change["status"]):
+                blocked = step(self.request, change, confirm=review)
+                self.assertIsNone(blocked["effect"])
+                self.assertEqual(blocked["state"]["status"], "blocked")
+                self.assertIn("reconcile", blocked["state"]["reason"])
+                self.assertEqual(step(self.request, blocked["state"], confirm=review), blocked)
+
     def test_journal_is_isolated_and_incomplete_results_are_not_proof(self):
         step = self.reducer()
         prepared = step(self.request)["state"]
         attempt = step(self.request, prepared, confirm=prepared["review"])
         attempt["effect"]["batch"][0]["copy"] = "mutated"
         self.assertEqual(attempt["state"]["batch"], [self.row])
-        for state in ({"status": "verified"}, dict(prepared, status="verified"),
+        for state in ({}, {"status": "verified"}, dict(prepared, status="verified"),
                       dict(attempt["state"], batch=[])):
             result = step(self.request, state)
             self.assertEqual(result["state"]["status"], "blocked")
@@ -262,10 +287,31 @@ class PublishingTests(unittest.TestCase):
         prepared = step(self.request)
         self.assertEqual(prepared["state"]["status"], "prepared")
         self.assertIsNone(prepared["effect"])
+        review = prepared["state"]["review"]
+        run["pending"] = ["Destination approval withdrawn"]
+        resumed = route({"deliverable": "publish"})
+        self.request["handoff"] = json.loads(Path(resumed["handoff"]).read_text())
+        self.assertEqual(self.request["handoff"]["pending"], run["pending"])
+        withdrawn = step(self.request, prepared["state"], confirm=review)
+        self.assertIsNone(withdrawn["effect"])
+        self.assertEqual(withdrawn["state"]["status"], "blocked")
+        self.assertEqual(step(self.request)["state"]["status"], "blocked")
+
+        run["pending"] = []
+        resumed = route({"deliverable": "publish"})
+        self.request["handoff"] = json.loads(Path(resumed["handoff"]).read_text())
+        renewed = step(self.request, withdrawn["state"], confirm=review)
+        self.assertIsNone(renewed["effect"])
+        self.assertEqual(renewed["state"]["status"], "awaiting-confirmation")
+        self.assertNotEqual(renewed["state"]["review"], review)
         self.file.write_bytes(b"replacement")
-        retry = step(self.request, prepared["state"], confirm=prepared["state"]["review"])
+        retry = step(self.request, renewed["state"], confirm=renewed["state"]["review"])
         self.assertEqual(retry["state"]["status"], "blocked")
         self.assertIsNone(retry["effect"])
+        self.file.write_bytes(b"synthetic fixture only")
+        ready = step(self.request, retry["state"])["state"]
+        confirmed = step(self.request, ready, confirm=ready["review"])
+        self.assertEqual(confirmed["effect"]["action"], "simulate-publish")
 
     def test_direct_install_and_isolated_cli(self):
         target = self.home / "target"

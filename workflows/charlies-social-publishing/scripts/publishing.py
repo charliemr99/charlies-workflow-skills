@@ -56,10 +56,12 @@ def checked_handoff(request, master):
     handoff = request["handoff"]
     if (handoff["owner"] != OWNER or handoff["deliverable"] != "publish"
             or handoff["external"] != "none" or handoff["artifacts"]["master"] != master["sha256"]
+            or handoff["pending"] != []
             or not isinstance(handoff["exclude"], list) or OWNER in handoff["exclude"]
             or not all(text(handoff[key]) for key in ("goal", "scope", "version"))):
         raise ValueError
-    return {key: handoff[key] for key in ("goal", "scope", "version", "decisions", "artifacts")}
+    fields = ("goal", "scope", "version", "decisions", "pending", "artifacts")
+    return {key: handoff[key] for key in fields}
 
 
 def checked_batch(request, master, now):
@@ -102,7 +104,8 @@ def result(state, action=None):
     effect = None
     if action:
         effect = {"action": action, "review": state["review"], "batch": deepcopy(state["batch"])}
-    return {"state": state, "effect": effect}
+    # The review stays stable for lookup; the journal also binds status and proof.
+    return {"state": dict(state, journal_sha256=digest(state)), "effect": effect}
 
 
 def complete_ids(ids, batch):
@@ -122,9 +125,16 @@ def reconcile(state, observation):
 
 def step(request, state=None, *, confirm=None, observation=None):
     """Advance one trusted local journal. Only the separate caller can confirm."""
-    reason = "Invalid journal. Stop and reconcile any prior attempt."
     try:
-        state = {} if state is None else deepcopy(state)
+        if state is None:
+            state = {}
+        else:
+            state = deepcopy(state)
+            checksum = state.pop("journal_sha256")
+            if checksum != digest(state):
+                raise ValueError
+            if state.get("reconciliation_only"):
+                return result(state)
         status = state.get("status")
         if status in ("prepared", "awaiting-confirmation", "unknown", "verified"):
             fields = ("simulation", "file", "batch", "context", "expires", "nonce")
@@ -141,12 +151,17 @@ def step(request, state=None, *, confirm=None, observation=None):
             return result(state)
         if state and status not in ("prepared", "awaiting-confirmation", "blocked"):
             raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        return result({"status": "blocked", "simulation": True, "reconciliation_only": True,
+                       "reason": "Invalid journal. Stop and reconcile any prior attempt."})
+
+    try:
         reason = "Codex simulation only."
         if request["harness"] != "codex":
             raise ValueError
         reason = "Check the finished file, language and digest-bound QA evidence."
         master = checked_master(request)
-        reason = "Check handoff ownership, master identity, exclusions and remote uncertainty."
+        reason = "Check handoff ownership, master, pending decisions, exclusions and remote uncertainty."
         context = checked_handoff(request, master)
         reason = "Check exact destinations, batch, claim ledger and schedule."
         now = int(time.time())

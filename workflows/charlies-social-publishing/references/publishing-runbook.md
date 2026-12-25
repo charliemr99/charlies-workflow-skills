@@ -28,9 +28,28 @@ Only one trusted local writer may advance the journal. No adapter is bundled.
   simulation-only action, review ID and expiry. No abbreviated copy.
 - For a routed request also supply the current Stack `handoff` unchanged.
   Require publishing ownership, deliverable `publish`, no exclusion, matching
-  `artifacts.master` and `external: "none"`. Respect goal, scope and pending
-  decisions. Do not drop a blocked handoff to retry directly. A scope change
-  needs a new authorized run. Never use handoff approvals for this action.
+  `artifacts.master` and `external: "none"`. The review binds `pending` along
+  with goal, scope, version, decisions and artifacts. Require `pending: []`
+  at preview and confirmation. Treat every outstanding item as unresolved,
+  including withdrawn destination approval. Checkpoint the block, resolve
+  it in Stack and review again with a new ID. Do not drop a blocked handoff
+  to retry directly. A scope change needs a new authorized run. Never use
+  handoff approvals for this action. Direct entry omits `handoff` entirely.
+
+## Journal trust boundary
+
+The review ID stays fixed across an attempt and its lookup. A separate
+`journal_sha256` covers all other state fields, including the review ID,
+status and any post IDs. It detects accidental edits, not forgery, deletion
+or rollback to an earlier valid checkpoint. The trusted caller must supply
+the latest journal and current inputs, serialize transitions and prevent
+replay. Use `null` only for a genuinely new batch.
+
+A missing or invalid checksum (including an older journal without one)
+returns `blocked` with `reconciliation_only: true` and no effect. This block
+cannot be cleared by resubmitting the request. Preserve the damaged journal
+and reconcile independently against trusted simulation records. Never
+recompute the checksum, restore a preview or start over to retry an attempt.
 
 ## Transitions and authority
 
