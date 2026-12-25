@@ -58,6 +58,7 @@ class StackRoutes(unittest.TestCase):
         for name, rule in rules.items():
             self.entries[name] = {
                 "name": name, "kind": "workflow", "routing": rule,
+                "source": {"type": "repository-owned"}, "source_digest": "c" * 64,
                 "activation": {"role": "explicit-entry", "implicit": False},
                 "harnesses": ["codex"] if name in (MODE, SOCIAL) else ["codex", "claude", "cursor"],
                 "capabilities": ["delegation"] if name == MODE else [],
@@ -80,7 +81,8 @@ class StackRoutes(unittest.TestCase):
         self.caps["resolved"][name] = str(path)
         digest = INSTALLER.tree_digest(path)
         self.receipt["skills"].append({
-            "name": name, "installed_digest": digest, "source_digest": digest,
+            "name": name, "installed_digest": digest, "source_digest": "c" * 64,
+            "source": self.entries[name]["source"], **self.entries[name]["dependencies"],
             "action": "created", "backup_digest": None, "backup_path": None,
         })
         write(self.proof, self.receipt)
@@ -178,6 +180,15 @@ class StackRoutes(unittest.TestCase):
         self.assertTrue(self.catalog.is_file())
         self.caps["resolved"][DEV] = str(self.target / DEV)
         self.assertEqual(self.ask()["status"], "route")
+        record = next(item for item in self.receipt["skills"] if item["name"] == DEV)
+        for key, bad in (("source_digest", "f" * 64), ("source", {"type": "other"}),
+                         ("bundled", [])):
+            with self.subTest(key=key):
+                original, record[key] = record[key], bad
+                write(self.proof, self.receipt)
+                self.assertEqual(self.ask()["status"], "blocked")
+                record[key] = original
+        write(self.proof, self.receipt)
         (self.target / "test-driven-development/testing-anti-patterns.md").unlink()
         self.assertEqual(self.ask()["status"], "blocked")
 
@@ -220,6 +231,7 @@ class StackRoutes(unittest.TestCase):
     def test_tree_identity_rechecked_for_router_workflow_and_dependencies(self):
         self.install(DEV)
         self.entries[DEV]["dependencies"]["bundled"] = ["support"]
+        self.receipt["skills"][-1]["bundled"] = ["support"]
         self.entries["support"] = {**self.entries[CONTENT], "name": "support", "kind": "helper"}
         write(self.catalog, {"entries": self.entries})
         self.assertEqual(self.ask()["status"], "blocked")
@@ -245,6 +257,7 @@ class StackRoutes(unittest.TestCase):
         self.entries[CONTENT].update(resources=[key], capabilities=["editor"])
         self.entries[CONTENT]["routing"]["optional_capabilities"] = ["transcription"]
         self.entries[CONTENT]["dependencies"]["external_required"] = [{"name": "tool", "version": "1"}]
+        self.receipt["skills"][-1].update(self.entries[CONTENT]["dependencies"])
         write(self.catalog, {"entries": self.entries})
         self.refresh(STACK)
         resource = self.proof.parent / "resources" / key

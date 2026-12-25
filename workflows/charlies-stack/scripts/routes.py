@@ -84,9 +84,14 @@ def verify(name: str, entries: Doc, records: Doc, receipt: Doc, caps: Doc) -> Do
         if (unit == name or resolved is not None) and resolved != str(path):
             return result("blocked", "Harness resolution is unknown or shadowed.", missing=[unit])
         record = records[unit]
+        if (entry["source"] != record["source"]
+                or entry["source_digest"] != record["source_digest"]
+                or entry["dependencies"]["bundled"] != record["bundled"]
+                or entry["dependencies"]["external_required"] != record["external_required"]):
+            return result("blocked", "Catalog and receipt differ; update Stack and workflow together.",
+                          missing=[unit])
         if (record["action"] not in ("created", "replaced")
                 or not DIGEST.fullmatch(record["source_digest"])
-                or entry.get("source_digest", record["source_digest"]) != record["source_digest"]
                 or record["installed_digest"] != tree_digest(path)):
             return result("blocked", "Installed files differ from receipt; check with doctor.", missing=[unit])
         for relative in ["SKILL.md", *entry["required_resources"]]:
