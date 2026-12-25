@@ -457,6 +457,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(report["conflicts"], [])
         self.assertTrue(report["installation"]["managed"])
         self.assertEqual(report["installation"]["package_version"], "1.1.0")
+        self.assertEqual(report["installation"]["catalog_version"], "2.0.0")
         unit = report["skills"]["charlies-workflow"]
         self.assertEqual(unit["license"], "recorded")
         self.assertEqual(unit["capabilities"], ["legacy"])

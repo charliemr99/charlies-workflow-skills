@@ -1,5 +1,9 @@
 # Inspect and migrate an existing installation
 
+The Stack candidate uses package version `2.0.0` and receipt schema 2.
+The schema version governs removal behavior, not the package version.
+Migrating a receipt does not upgrade any installed workflow.
+
 Run the doctor from the checkout. Choose one destination; it never installs
 tools, changes files, runs a harness, or reads account configuration.
 
