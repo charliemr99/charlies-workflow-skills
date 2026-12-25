@@ -71,7 +71,7 @@ if ! command -v "$UVX_BIN" >/dev/null 2>&1; then
 fi
 
 if [[ -z "$SKILLS_DIR" ]]; then
-  for script in "$ROOT_DIR"/scripts/*.sh; do
+  for script in "$ROOT_DIR"/scripts/*.sh "$ROOT_DIR"/skills/*/scripts/*.sh; do
     bash -n "$script"
   done
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_skill_relationships.py"

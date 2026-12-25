@@ -65,9 +65,14 @@ and publishing; requesting either explicitly fails. Installing Mode does not
 enable it. Stack defaults to stable engineering unless you explicitly select
 Mode or set a local preference. Installation never authorizes publication.
 
-Cursor and Tatirou on Claude Code have experimental package-only coverage.
-These combinations require explicit selection, including through `full`.
-The matrix simulates resolution, not live harness discovery or execution.
+Both preview and install warn by name about experimental package-only
+workflows in the [local compatibility matrix](../evals/stack-harness.json):
+Tatirou on Claude Code, and Stack, engineering, content and Tatirou on Cursor.
+Package-only means installation checks, not verified discovery or execution.
+Requesting `--profile full` explicitly opts into all compatible workflows,
+including those in the warning. The warning does not change the historical
+13-skill default or download anything.
+
 Use `validate.sh` for strict sources and `doctor.sh` for installed adapter
 metadata. Do not run strict schema checks on harness-specific frontmatter.
 

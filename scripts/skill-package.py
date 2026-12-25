@@ -23,6 +23,7 @@ from stack_state import tree_digest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+HARNESS_SUITE = ROOT / "evals/stack-harness.json"
 SKILLS_ROOT = ROOT / "skills"
 PACKAGE_STATE = ".charlies-workflow-skills"
 RECEIPT_NAME = "receipt.json"
@@ -474,6 +475,11 @@ def _change(args: argparse.Namespace, command: str) -> int:
     with tempfile.TemporaryDirectory() as directory:
         staging = Path(directory).resolve()
         if plan["stage"] and not plan["conflicts"]:
+            coverage = json.loads(HARNESS_SUITE.read_text(encoding="utf-8"))["matrix"][harness]
+            experimental = [name for name in plan["stage"] if coverage.get(name) == "package"]
+            if experimental:
+                print(f"warning: experimental package-only workflows on {harness}: "
+                      + ", ".join(experimental), file=sys.stderr)
             for name in plan["stage"]:
                 entry = entries[name]
                 source = validate_entry(ROOT, entry)

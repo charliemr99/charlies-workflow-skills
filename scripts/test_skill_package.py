@@ -50,6 +50,23 @@ class SkillPackageTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_validation_rejects_each_broken_bundled_script(self):
+        validator = self.root / "scripts/validate.sh"
+        validator.parent.mkdir()
+        shutil.copyfile(ROOT / "scripts/validate.sh", validator)
+        for source in sorted(ROOT.glob("skills/*/scripts/*.sh")):
+            with self.subTest(script=source.name):
+                script = self.root / source.relative_to(ROOT)
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text("if then\n")
+                result = subprocess.run(
+                    ["bash", validator, "--validator", validator, "--python", "true", "--uvx", "true"],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(script.name, result.stderr)
+                script.write_text("exit 0\n")
+
     def make_v1_fixture(self, target: Path) -> None:
         package = load_package_module()
         records = []

@@ -63,6 +63,7 @@ class StackMatrix(unittest.TestCase):
         proof = receipt(target)
         self.assertEqual(proof["schema_version"], 2)
         self.assertCountEqual(proof["resolved_skills"], expected)
+        self.assertCountEqual([r["name"] for r in proof["skills"]], expected)
         self.assertEqual(trees(target), {r["name"]: r["installed_digest"] for r in proof["skills"]})
         report = inspect_target(target, harness)
         self.assertEqual(report["conflicts"], [])
@@ -151,6 +152,50 @@ class StackMatrix(unittest.TestCase):
             self.cli("uninstall", args, "--all")
             self.assertFalse((target / RECEIPT).exists())
             self.assertEqual(trees(target), {})
+
+    def test_each_profile_in_isolation(self):
+        closures = {
+            "developer": LEGACY | {STACK},
+            "advanced-developer": {STACK, MODE},
+            "creator": EDITORIAL | {STACK, CONTENT},
+            "filmmaker": EDITING | {STACK, TATIROU},
+            "social": {STACK, SOCIAL},
+        }
+        for harness in ("codex", "claude", "cursor"):
+            supported = {name: units for name, units in closures.items()
+                         if harness == "codex" or not units.intersection({MODE, SOCIAL})}
+            supported["full"] = set().union(*supported.values())
+            for name, expected in supported.items():
+                with self.subTest(harness=harness, profile=name):
+                    target = self.root / harness / name
+                    args = ["--harness", harness, "--target-dir", str(target), "--profile", name]
+                    self.assertFalse(target.exists())
+                    self.cli("install", args)
+                    self.check_install(target, harness, expected)
+                    self.cli("uninstall", args)
+                    self.assertFalse((target / RECEIPT).exists())
+                    self.assertEqual(trees(target), {})
+
+    def test_package_only_warnings(self):
+        for harness, selectors, expected in (
+            ("claude", ["--profile", "full"], {TATIROU}),
+            ("cursor", ["--profile", "full"], {STACK, DEV, CONTENT, TATIROU}),
+            ("claude", ["--workflow", TATIROU], {TATIROU}),
+            ("cursor", ["--profile", "creator", "--skill", CONTENT], {STACK, CONTENT}),
+            ("claude", ["--profile", "creator"], set()),
+            ("codex", ["--profile", "full"], set()),
+        ):
+            target = self.root / harness / " ".join(selectors)
+            args = ["--harness", harness, "--target-dir", str(target), *selectors]
+            for flags in (["--dry-run"], []):
+                with self.subTest(harness=harness, selectors=selectors, flags=flags):
+                    output = self.cli("install", args, *flags)
+                    warnings = [line for line in output.splitlines() if line.startswith("warning:")]
+                    self.assertEqual(len(warnings), int(bool(expected)))
+                    if expected:
+                        prefix = f"warning: experimental package-only workflows on {harness}: "
+                        self.assertTrue(warnings[0].startswith(prefix), warnings)
+                        self.assertCountEqual(warnings[0][len(prefix):].split(", "), expected)
 
     def check_profiles(self, harness):
         target = self.root / f"{harness} custom"
