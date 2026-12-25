@@ -213,7 +213,7 @@ def _locked(target: Path, *, create: bool = False) -> Iterator[Path]:
     fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield _directory(target / STATE / "transactions", create=create)
+        yield target / STATE / "transactions"
     finally:
         os.close(fd)
 
@@ -254,6 +254,18 @@ def _check(path: Path, expected: Fingerprint | None) -> None:
 def _journal(root: Path) -> Doc | None:
     text = _read(root.parent / "transaction.json")
     return None if text is None else _document(json.loads(text))
+
+
+@contextmanager
+def mutation_lock(target: Path, *, create: bool = False) -> Iterator[Path]:
+    """Serialize new writes without creating transaction state for v1 uninstall."""
+    with _locked(target, create=create) as root:
+        if create:
+            _directory(root, create=True)
+        current = _journal(root)
+        if current is not None and current.get("status") not in ("committed", "restored"):
+            raise ValueError("recover the unfinished transaction first")
+        yield root
 
 
 def _record(root: Path, journal: Doc, status: str) -> None:
@@ -322,10 +334,7 @@ def apply_transaction(target: Path, changes: Doc) -> Doc:
     if not {"prior_receipt", "next_receipt"} <= changes.keys():
         raise ValueError("missing receipt preconditions")
     tx_id = changes["id"]
-    with _locked(target, create=True) as root:
-        current = _journal(root)
-        if current is not None and current.get("status") not in ("committed", "restored"):
-            raise ValueError("recover the unfinished transaction first")
+    with mutation_lock(target, create=True) as root:
         receipt = root.parent / "receipt.json"
         prior = _read(receipt)
         parsed = None if prior is None else _document(json.loads(prior))
@@ -398,12 +407,25 @@ def _verify_and_plan_undo(
     raise ValueError(f"unexpected tree state: {name}")
 
 
-def _restore(target: Path, transaction_id: str, *, committed: bool) -> Doc:
+def _restore(target: Path, transaction_id: str, *, committed: bool, harness: str | None) -> Doc:
     tx_id = _id(transaction_id)
     with _locked(target) as root:
+        _directory(root)
         journal = _journal(root)
         if journal is None or journal.get("id") != tx_id:
             raise ValueError("not the latest transaction")
+        if not {"prior", "next", "mode"} <= journal.keys():
+            raise ValueError("incomplete receipt journal")
+        prior, new = journal["prior"], journal["next"]
+        # Fresh installs and full removals have only one receipt snapshot.
+        recorded = []
+        for text in (prior, new):
+            if text is not None:
+                if not isinstance(text, str):
+                    raise ValueError("invalid receipt journal")
+                recorded.append(_document(json.loads(text)).get("harness"))
+        if harness is not None and (not recorded or any(value != harness for value in recorded)):
+            raise ValueError("requested harness does not match the transaction")
         status = journal.get("status")
         if status == "restored":
             return {"id": tx_id, "status": "already-restored"}
@@ -411,17 +433,9 @@ def _restore(target: Path, transaction_id: str, *, committed: bool) -> Doc:
             return {"id": tx_id, "status": "committed"}
         if status not in ("applying", "committing", "committed", "restoring"):
             raise ValueError("invalid journal status")
-        if not {"prior", "next", "mode"} <= journal.keys():
-            raise ValueError("incomplete receipt journal")
         mode = journal["mode"]
         if type(mode) is not int or not 0 <= mode <= 0o7777:
             raise ValueError("invalid receipt mode")
-        prior, new = journal["prior"], journal["next"]
-        for text in (prior, new):
-            if text is not None:
-                if not isinstance(text, str):
-                    raise ValueError("invalid receipt journal")
-                _document(json.loads(text))
         receipt = root.parent / "receipt.json"
         actual = _read(receipt)
         allowed = {"applying": (prior,), "committed": (new,)}.get(status, (prior, new))
@@ -445,11 +459,11 @@ def _restore(target: Path, transaction_id: str, *, committed: bool) -> Doc:
         return {"id": tx_id, "status": "restored"}
 
 
-def recover(target: Path, transaction_id: str) -> Doc:
+def recover(target: Path, transaction_id: str, *, harness: str | None = None) -> Doc:
     """Undo an interrupted write or resume an interrupted rollback."""
-    return _restore(target, transaction_id, committed=False)
+    return _restore(target, transaction_id, committed=False, harness=harness)
 
 
-def rollback(target: Path, transaction_id: str) -> Doc:
+def rollback(target: Path, transaction_id: str, *, harness: str | None = None) -> Doc:
     """Explicitly undo the latest transaction, even after commit."""
-    return _restore(target, transaction_id, committed=True)
+    return _restore(target, transaction_id, committed=True, harness=harness)

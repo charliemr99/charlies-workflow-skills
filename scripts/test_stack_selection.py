@@ -124,6 +124,21 @@ class SelectionTests(unittest.TestCase):
         self.run_command("uninstall", "--all")
         self.assertEqual((shared / "original").read_text(), "original")
 
+    def test_force_only_covers_explicit_units_and_workflow_closures(self):
+        for name in ("shared", "second"):
+            manual = self.target / name
+            manual.mkdir(parents=True)
+            (manual / "original").write_text("mine")
+        before = self.package.tree_digest(self.target)
+        args = ("--workflow", "direct", "--profile", "two", "--force")
+        error = self.run_command("install", *args, success=False)
+        self.assertIn("--skill second", error)
+        self.assertEqual(self.package.tree_digest(self.target), before)
+        self.run_command("install", *args, "--skill", "second")
+        self.run_command("uninstall", "--all")
+        for name in ("shared", "second"):
+            self.assertEqual((self.target / name / "original").read_text(), "mine")
+
     def test_update_and_removal_reject_modified_files_and_corrupt_backup(self):
         original = self.target / "direct"
         original.mkdir(parents=True)
@@ -227,6 +242,11 @@ class SelectionTests(unittest.TestCase):
         self.assertIn("interrupted during replacement", output)
         transaction = output.split("transaction: ")[1].splitlines()[0]
         self.assertFalse((self.target / "direct").exists())
+        interrupted = self.package.tree_digest(self.target)
+        error = self.run_command("update", "--harness", "cursor", "--recover", transaction,
+                                 success=False)
+        self.assertIn("harness", error)
+        self.assertEqual(self.package.tree_digest(self.target), interrupted)
         self.run_command("update", "--recover", transaction)
         self.assertEqual(before, self.receipt())
         self.assertTrue((self.target / "direct/SKILL.md").is_file())
@@ -249,6 +269,34 @@ class SelectionTests(unittest.TestCase):
         ))
         self.run_command("uninstall", "--profile", "one")
         self.assertEqual(self.receipt()["resolved_skills"], ["shared", "second"])
+
+    def test_doctor_reports_each_installed_release_separately_from_catalog(self):
+        import stack_doctor
+
+        direct, second, _ = self.manifest["skills"]
+        direct["dependencies"]["bundled"] = []
+        second["capabilities"] = ["original"]
+        self.run_command("install", "--workflow", "direct", "--workflow", "second")
+        self.manifest["package_version"] = "2.0.0"
+        direct.update(license="updated", capabilities=["new"])
+        second.update(license="updated", ownership="third-party", capabilities=["new"])
+        self.run_command("update", "--workflow", "direct")
+        with mock.patch.object(stack_doctor, "load_manifest", return_value=self.manifest):
+            report = stack_doctor.inspect_target(self.target, "codex")
+            self.assertEqual(report["conflicts"], [])
+            current = report["skills"]["direct"]
+            pinned = report["skills"]["second"]
+            self.assertEqual(current["package_version"], "2.0.0")
+            self.assertEqual(current["license"], "updated")
+            self.assertEqual(pinned["package_version"], "1.0.0")
+            self.assertEqual(pinned["license"], "MIT")
+            self.assertEqual(pinned["ownership"], "greenbyte-authored")
+            self.assertEqual(pinned["capabilities"], ["original"])
+            self.assertEqual(pinned["catalog"]["capabilities"], ["new"])
+            (self.target / "second/PACKAGE_MANIFEST.json").write_text(json.dumps(self.manifest))
+            drifted = stack_doctor.inspect_target(self.target, "codex")
+            self.assertIn("second", drifted["drift"])
+            self.assertIsNone(drifted["skills"]["second"]["license"])
 
     def test_refuse_foreign_receipt_or_unknown_adapter(self):
         self.run_command("install", "--skill", "direct")

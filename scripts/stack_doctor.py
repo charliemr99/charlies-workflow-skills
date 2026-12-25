@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from skill_relationships import load_manifest, resolve_bundled_closure
+from skill_relationships import catalog, load_manifest, resolve_bundled_closure
 
 
 Doc = dict[str, Any]
@@ -175,20 +175,51 @@ def _other_roots(target: Path, harness: str) -> set[Path]:
     return roots - {target}
 
 
-def _diagnose(target: Path, harness: str | None, manifest: Doc) -> tuple[Doc, Doc]:
+def _unit_version(receipt: Doc, record: Doc) -> str | None:
+    # Only v1 installations necessarily belong to a single release.
+    if receipt["schema_version"] == 1:
+        return receipt["package_version"]
+    return record.get("package_version")
+
+
+def _installed_entry(target: Path, receipt: Doc, record: Doc) -> Doc:
+    """Read only from a digest-verified tree, never through a metadata link."""
+    path = target / record["name"] / "PACKAGE_MANIFEST.json"
+    version = _unit_version(receipt, record)
+    if not version or path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(manifest, dict) or manifest.get("name") != receipt["package"]
+                or manifest.get("package_version") != version):
+            return {}
+        entry = catalog(manifest)["entries"].get(record["name"], {})
+        dependencies = entry.get("dependencies")
+        if not isinstance(dependencies, dict) or not _names(dependencies.get("bundled")):
+            return {}
+        return entry
+    except (OSError, ValueError, AssertionError, TypeError):
+        return {}
+
+
+def _attribution(entry: Doc) -> Doc:
+    return {key: entry.get(key) for key in ("source", "license", "ownership", "capabilities")}
+
+
+def _diagnose(target: Path, harness: str | None, manifest: Doc) -> tuple[Doc, Doc, Doc]:
     receipt, conflicts, drift = _check(target)
     if receipt and manifest.get("name", receipt["package"]) != receipt["package"]:
         conflicts.append("package-mismatch")
     recorded = receipt.get("harness")
     harness = harness or recorded or "codex"
-    catalog = {entry["name"]: entry for entry in manifest["skills"]}
+    current = {entry["name"]: entry for entry in manifest["skills"]}
     managed = set(receipt.get("resolved_skills", []))
     manual = set()
     if not target.is_symlink() and target.is_dir():
         for child in target.iterdir():
             if child.name in managed or not NAME.fullmatch(child.name):
                 continue
-            if child.name in catalog or (not child.is_symlink() and (child / "SKILL.md").is_file()):
+            if child.name in current or (not child.is_symlink() and (child / "SKILL.md").is_file()):
                 manual.add(child.name)
 
     others = _other_roots(target, harness)
@@ -200,16 +231,23 @@ def _diagnose(target: Path, harness: str | None, manifest: Doc) -> tuple[Doc, Do
     conflicts.extend(f"{name}: duplicate root" for name in duplicates if name in managed)
     incompatible = []
     details = {}
-    for name in sorted(managed):
-        entry = catalog.get(name, {})
+    installed = {}
+    for record in receipt.get("skills", []):
+        name = record["name"]
+        entry = current.get(name)
+        metadata = {} if name in drift else _installed_entry(target, receipt, record)
+        if metadata:
+            installed[name] = metadata
         details[name] = {
-            "license": entry.get("license"),
-            "ownership": entry.get("ownership"),
-            "capabilities": entry.get("capabilities", []),
+            "package_version": _unit_version(receipt, record),
+            **_attribution({**record, **metadata}),
+            "metadata_source": "installed-manifest" if metadata else "receipt",
             "catalogued": bool(entry),
+            "catalog": _attribution(entry) if entry else None,
         }
         if name in drift:
             continue
+        entry = metadata or entry or {}
         compatible = harness in entry.get("harnesses", HARNESSES)
         if entry.get("activation", {}).get("implicit") is False:
             try:
@@ -222,10 +260,10 @@ def _diagnose(target: Path, harness: str | None, manifest: Doc) -> tuple[Doc, Do
     mismatch = recorded is not None and recorded != harness
     if mismatch:
         conflicts.append("harness-mismatch")
-    blocked = manual | set(duplicates) | set(drift) | set(incompatible) | (managed - catalog.keys())
+    blocked = manual | set(duplicates) | set(drift) | set(incompatible) | (managed - current.keys())
     if mismatch or "package-mismatch" in conflicts:
         blocked.update(managed)
-    return receipt, {
+    return receipt, installed, {
         "target_dir": str(target),
         "installation": {
             "managed": bool(receipt),
@@ -247,7 +285,7 @@ def _diagnose(target: Path, harness: str | None, manifest: Doc) -> tuple[Doc, Do
 
 
 def inspect_target(target: Path, harness: str) -> Doc:
-    _, report = _diagnose(target, harness, load_manifest())
+    _, _, report = _diagnose(target, harness, load_manifest())
     codex = Path.home() / ".codex"
     report["legacy_receipt"] = (codex / "skills" / STATE / "receipt.json").is_file()
     report["mode_receipt"] = (codex / "charlies-stack/installation-receipt.json").is_file()
@@ -267,25 +305,29 @@ def _historical_names() -> set[str]:
     return {entry["name"] for entry in load_manifest()["skills"]}
 
 
-def _upgrade(receipt: Doc, manifest: Doc) -> Doc:
+def _upgrade(receipt: Doc, manifest: Doc, installed: Doc) -> Doc:
     resolved = receipt["resolved_skills"]
     requested = receipt["requested_skills"]
     if "charlies-content-workflow" in resolved and not _historical_names().issubset(resolved):
         raise ValueError("incomplete legacy content")
     if set(resolve_bundled_closure(manifest, resolved)) != set(resolved):
         raise ValueError("incomplete closure")
-    catalog = {entry["name"]: entry for entry in manifest["skills"]}
+    current = {entry["name"]: entry for entry in manifest["skills"]}
     preserved = [name for name in resolved if name not in requested]
     updated = dict(receipt, schema_version=2, profiles={}, preserved_legacy=preserved, skills=[])
     for old in receipt["skills"]:
-        entry = catalog[old["name"]]
+        metadata = installed.get(old["name"], {})
+        entry = metadata or current[old["name"]]
         explicit = entry.get("activation", {}).get("role") == "explicit-entry"
         updated["skills"].append({
             **old,
-            "kind": entry.get("kind", "workflow" if explicit else "helper"),
-            "bundled": entry["dependencies"]["bundled"],
+            "kind": old.get("kind", entry.get("kind", "workflow" if explicit else "helper")),
+            "bundled": old.get("bundled", entry["dependencies"]["bundled"]),
+            "external_required": metadata.get("dependencies", {}).get(
+                "external_required", old.get("external_required", [])
+            ),
             "package_version": receipt["package_version"],
-            "source": old.get("source"),
+            "source": metadata.get("source", old.get("source")),
         })
 
     # A no-selection plan computes P04 consumer edges without staging new files.
@@ -309,14 +351,14 @@ def _upgrade(receipt: Doc, manifest: Doc) -> Doc:
 
 
 def plan_migration(target: Path, manifest: Doc) -> Doc:
-    receipt, report = _diagnose(target, None, manifest)
+    receipt, installed, report = _diagnose(target, None, manifest)
     conflicts = report["conflicts"]
     if receipt and receipt["schema_version"] != 1:
         conflicts.append("requires-v1")
     updated = None
     if not conflicts:
         try:
-            updated = _upgrade(receipt, manifest)
+            updated = _upgrade(receipt, manifest, installed)
         except (AssertionError, ValueError) as error:
             conflicts.append(str(error))
     return {"conflicts": conflicts, "operations": [],

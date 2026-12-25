@@ -17,8 +17,12 @@ presence only; this migration does not import it or change its recovery data.
 
 ## Reading the report
 
-- `installation` identifies the receipt and package version. `skills` lists
-  catalog attribution and declared capabilities, not proof of execution.
+- `installation` shows the receipt and current catalog versions. After a
+  selective update, check each unit's `skills.NAME.package_version` for its
+  installed release. Attribution and declared capabilities come from the
+  digest-verified installed manifest or, when unavailable, the receipt
+  (`metadata_source`). Unknown fields are null. Compare with `skills.NAME.catalog`
+  for the current checkout. Neither source proves execution.
 - `drift` means the installed tree is missing or differs from its digest.
   The doctor also checks backup locations and digests. Source hashes are
   checked for valid format and retained, not regenerated from a newer checkout.
@@ -59,11 +63,15 @@ integrated installer with migration support. Check `install.sh --help` first.
 3. Apply only a clean plan. The installer rechecks the current destination
    and journals the change. Retain the transaction ID for rollback. Do not
    edit files concurrently. Migration does not update the installed workflows.
+   If interrupted, run `update.sh --recover ID` with the same destination and
+   harness before uninstalling. Rollback and recovery check the journal's
+   harness even if the live receipt is absent.
 
 Manual copies stay unmanaged. To replace one, verify the destination, select
 the specific unit with `--skill NAME`, preview with `--dry-run --force`, then
-authorize that backed-up replacement explicitly. Never combine this with
-migration. A matching name alone proves nothing about ownership.
+authorize that backed-up replacement explicitly. Naming a workflow also
+authorizes its bundled dependencies with `--force`. Defaults and profiles
+alone do not authorize replacements. Never combine this with migration.
 
 ## Removal
 

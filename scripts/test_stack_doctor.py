@@ -81,6 +81,42 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(PACKAGE.main(["update", *args, "--rollback", journal["id"]]), 0)
             self.assertEqual(self.path.read_bytes(), before)
 
+    def test_uninstall_cannot_invalidate_interrupted_migration(self):
+        args = ["--target-dir", str(self.target)]
+        original = self.path.read_bytes()
+        with mock.patch.object(PACKAGE.stack_state, "_receipt", side_effect=OSError("interrupted")):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                doctor.apply_migration(self.target, self.manifest)
+        journal = json.loads(self.path.with_name("transaction.json").read_text())
+        self.assertEqual(journal["status"], "committing")
+        self.assertEqual(self.path.read_bytes(), original)
+        before = PACKAGE.tree_digest(self.target)
+        self.assertEqual(PACKAGE.main(["uninstall", *args]), 1)
+        self.assertEqual(PACKAGE.tree_digest(self.target), before)
+        self.assertEqual(PACKAGE.main(["update", *args, "--recover", journal["id"]]), 0)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(PACKAGE.main(["uninstall", *args]), 0)
+
+    def test_migrated_hallmark_repeat_install_is_a_noop(self):
+        target = self.home / "isolated"
+        (self.target / "hallmark").rename(self.home / "fixture-hallmark")
+        args = ["install", "--target-dir", str(target)]
+        select = [*args, "--skill", "hallmark"]
+        self.assertEqual(PACKAGE.main(select), 0)
+        path = target / RECEIPT
+        receipt = json.loads(path.read_text())
+        expected = receipt["skills"][0]
+        receipt.update(schema_version=1, skills=[{
+            key: expected[key] for key in ("name", "action", "source_digest", "installed_digest",
+                                           "backup_path", "backup_digest")
+        }])
+        path.write_text(json.dumps(receipt))
+        self.assertEqual(PACKAGE.main([*args, "--migrate"]), 0)
+        before = PACKAGE.tree_digest(target)
+        self.assertEqual(PACKAGE.main(select), 0)
+        self.assertEqual(PACKAGE.tree_digest(target), before)
+        self.assertEqual(json.loads(path.read_text())["skills"][0], expected)
+
     def test_legacy_content_retains_all_originals(self):
         skill = self.target / CONTENT / "SKILL.md"
         clean = skill.read_bytes()
@@ -275,6 +311,42 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(result["next_receipt"]["preserved_legacy"], [])
         self.assertEqual(result["next_receipt"]["requested_skills"], ["hallmark"])
 
+    def test_migration_uses_only_matching_installed_provenance(self):
+        record = next(r for r in self.receipt["skills"] if r["name"] == "hallmark")
+        record.update(source={"type": "legacy"}, external_required=[{"name": "old", "version": "1"}])
+        root = self.target / "hallmark"
+        path = root / "PACKAGE_MANIFEST.json"
+        manifest = load_manifest()
+        installed = next(e for e in manifest["skills"] if e["name"] == "hallmark")
+        installed["source"] = {"type": "upstream", "path": "original"}
+        installed["dependencies"]["external_required"] = [{"name": "tool", "version": "2"}]
+        path.write_text(json.dumps(manifest))
+
+        def migrated():
+            record["installed_digest"] = PACKAGE.tree_digest(root)
+            self.path.write_text(json.dumps(self.receipt))
+            plan = doctor.plan_migration(self.target, self.manifest)
+            self.assertEqual(plan["conflicts"], [])
+            return next(r for r in plan["next_receipt"]["skills"] if r["name"] == "hallmark")
+
+        unit = migrated()
+        self.assertEqual(unit["source"], installed["source"])
+        self.assertEqual(unit["external_required"], installed["dependencies"]["external_required"])
+        original = self.home / "original.json"
+        path.rename(original)
+        path.symlink_to(original)
+        self.assertEqual(migrated()["source"], record["source"])
+        path.unlink()
+        manifest["package_version"] = "9.9.9"
+        path.write_text(json.dumps(manifest))
+        unit = migrated()
+        self.assertEqual(unit["source"], record["source"])
+        self.assertEqual(unit["external_required"], record["external_required"])
+        manifest["package_version"] = self.receipt["package_version"]
+        del installed["dependencies"]["bundled"]
+        path.write_text(json.dumps(manifest))
+        self.assertEqual(migrated()["source"], record["source"])
+
     def test_manual_and_mode_are_never_adopted(self):
         self.path.unlink()
         mode = self.home / ".codex/charlies-stack/installation-receipt.json"
@@ -331,12 +403,21 @@ class DoctorTests(unittest.TestCase):
         self.assertNotEqual(subprocess.run([cli], capture_output=True).returncode, 0)
 
     def test_doctor_reports_package_evidence_and_legacy_root(self):
+        record = next(r for r in self.receipt["skills"] if r["name"] == "charlies-workflow")
+        record.update(license="recorded", source={"type": "legacy"}, capabilities=["legacy"])
+        self.path.write_text(json.dumps(self.receipt))
         report = doctor.inspect_target(self.target, "codex")
         self.assertEqual(report["conflicts"], [])
         self.assertTrue(report["installation"]["managed"])
         self.assertEqual(report["installation"]["package_version"], "1.1.0")
-        self.assertEqual(report["skills"]["charlies-workflow"]["license"], "MIT")
-        self.assertIn("capabilities", report["skills"]["charlies-workflow"])
+        unit = report["skills"]["charlies-workflow"]
+        self.assertEqual(unit["license"], "recorded")
+        self.assertEqual(unit["capabilities"], ["legacy"])
+        self.assertEqual(unit["catalog"]["license"], "MIT")
+        self.assertIsNone(report["skills"]["hallmark"]["license"])
+        migrated = doctor.plan_migration(self.target, self.manifest)["next_receipt"]
+        workflow = next(r for r in migrated["skills"] if r["name"] == "charlies-workflow")
+        self.assertEqual(workflow["source"], record["source"])
         self.assertTrue(report["adapter"]["compatible"])
         self.assertIn("ffmpeg", report["tools"])
         user = doctor.inspect_target(self.home / ".agents/skills", "codex")

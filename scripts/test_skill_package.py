@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import importlib.util
 import io
 import json
@@ -97,6 +98,51 @@ class SkillPackageTests(unittest.TestCase):
         self.assertIn("charlies-workflow", preview.stdout)
         self.assertEqual((target / RECEIPT).read_bytes(), before)
         self.assertTrue((target / "charlies-workflow").exists())
+
+    def test_v1_uninstall_respects_destination_lock(self):
+        target = self.root / "legacy"
+        self.make_v1_fixture(target)
+        digest = load_package_module().tree_digest
+        before = digest(target)
+        fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            result = self.run_cli("uninstall", "--target-dir", str(target))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(digest(target), before)
+        finally:
+            os.close(fd)
+
+    def test_force_does_not_authorize_historical_defaults(self):
+        target = self.root / "defaults"
+        manual = target / "brainstorming"
+        manual.mkdir(parents=True)
+        (manual / "original").write_text("mine")
+        digest = load_package_module().tree_digest
+        before = digest(target)
+        result = self.run_cli("install", "--target-dir", str(target), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--skill brainstorming", result.stderr)
+        self.assertEqual(digest(target), before)
+
+    def test_shared_destination_rollback_checks_both_receipt_sides(self):
+        target = self.home / ".agents/skills"
+        args = ("--scope", "user", "--harness", "codex")
+        digest = load_package_module().tree_digest
+        for operation in ("install", "uninstall"):
+            with self.subTest(operation=operation):
+                self.assert_success(self.run_cli("install", *args, "--skill", "hallmark"))
+                if operation == "uninstall":
+                    self.assert_success(self.run_cli("uninstall", *args, "--all"))
+                journal = json.loads((target / RECEIPT).with_name("transaction.json").read_text())
+                before = digest(target)
+                rollback = ("--rollback", journal["id"])
+                result = self.run_cli("update", "--scope", "user", "--harness", "cursor", *rollback)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("harness", result.stderr)
+                self.assertEqual(digest(target), before)
+                self.assert_success(self.run_cli("update", *args, *rollback))
+                self.assertEqual((target / "hallmark/SKILL.md").is_file(), operation == "uninstall")
 
     def run_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()

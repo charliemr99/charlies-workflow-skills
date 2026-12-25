@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import stack_state
-from skill_relationships import catalog, load_manifest, validate_entry
+from skill_relationships import catalog, load_manifest, resolve_bundled_closure, validate_entry
 from stack_selection import Doc, HISTORICAL, plan_change
 from stack_state import tree_digest
 
@@ -351,7 +351,7 @@ def _check_receipt(target: Path, receipt: Doc) -> None:
 
 
 def _operations(target: Path, staging: Path, plan: Doc, prior: Doc | None,
-                run_id: str, force: bool) -> list[Doc]:
+                run_id: str, replacements: set[str]) -> list[Doc]:
     old = _entry_map(prior) if prior else {}
     new = _entry_map(plan["next_receipt"]) if plan["next_receipt"] else {}
     operations = []
@@ -366,8 +366,10 @@ def _operations(target: Path, staging: Path, plan: Doc, prior: Doc | None,
         backup = None
         before = old.get(name, {}).get("installed_digest")
         if name not in old and path_exists(live):
-            if not force:
-                raise PackageError(f"{live} already exists; use --force to replace with backup")
+            if name not in replacements:
+                raise PackageError(
+                    f"{live} already exists; use --skill {name} --force to replace with backup"
+                )
             if live.is_symlink() or not live.is_dir():
                 raise PackageError(f"{live}: replacement requires a real directory")
             before = tree_digest(live)
@@ -415,7 +417,7 @@ def _change(args: argparse.Namespace, command: str) -> int:
         if args.dry_run or args.skill or args.workflow or args.profile:
             raise PackageError("rollback/recover cannot be combined with selectors or --dry-run")
         action = stack_state.rollback if args.rollback else stack_state.recover
-        print(json.dumps(action(target, args.rollback or args.recover)))
+        print(json.dumps(action(target, args.rollback or args.recover, harness=args.harness)))
         return 0
 
     receipt = None
@@ -424,7 +426,10 @@ def _change(args: argparse.Namespace, command: str) -> int:
         if command == "uninstall" and receipt.get("schema_version") == 1:
             if any(getattr(args, key, None) for key in ("skill", "workflow", "profile", "all")):
                 raise PackageError("v1 uninstall does not support selectors")
-            return _uninstall_v1(args, target, path, receipt)
+            with stack_state.mutation_lock(target):
+                if _load_receipt(target)[1] != receipt:
+                    raise PackageError("stale receipt")
+                return _uninstall_v1(args, target, path, receipt)
         _check_receipt(target, receipt)
 
     manifest = load_manifest(ROOT)
@@ -462,7 +467,16 @@ def _change(args: argparse.Namespace, command: str) -> int:
             raise PackageError("; ".join(plan["conflicts"]))
 
         run_id = uuid.uuid4().hex
-        operations = _operations(target, staging, plan, receipt, run_id, getattr(args, "force", False))
+        replacements = set()
+        if getattr(args, "force", False):
+            # Defaults and profiles select units to install, not manual copies to overwrite.
+            replacements.update(args.skill or [])
+            workflows = set(request["workflows"]) | {
+                name for name in replacements if entries[name]["kind"] == "workflow"
+            }
+            if workflows:
+                replacements.update(resolve_bundled_closure(manifest, sorted(workflows)))
+        operations = _operations(target, staging, plan, receipt, run_id, replacements)
         following = plan["next_receipt"]
         print("resolved skills: " + ", ".join((following or {}).get("resolved_skills", [])))
         for op in plan["operations"]:
