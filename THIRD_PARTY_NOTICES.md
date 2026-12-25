@@ -34,6 +34,18 @@ adaptation of cursor/plugins Pstack; retain `pstack/LICENSE` and
 `harness/pstack/claude-code/LICENSE` with any future port. Neither that
 adaptation nor the transfer payload is redistributed by this inventory.
 
+## Media and editorial helpers
+
+From the transfer revision above, the eleven editing units listed in the
+[editing chain](docs/source-inventory.md#editing-chain-for-p09) derive from
+heygen-com/hyperframes, Copyright 2026 HeyGen, Inc., Apache-2.0.
+`viral-hooks` and `viral-captions-and-ctas` derive from
+vyralcontent/content-skills, Copyright (c) 2026 Vyral, MIT. Each helper
+includes the original license and a NOTICE.txt identifying the source tree
+and changes for explicit, offline use. Font and sound effect assets are
+not distributed. Tatirou is independently authored under the repository
+license; no files from the unlicensed workflow are included.
+
 ## OpenAI Skill Validator
 
 The repository includes the OpenAI `skill-creator` `quick_validate.py` script,

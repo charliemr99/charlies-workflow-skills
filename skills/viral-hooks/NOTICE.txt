@@ -1,0 +1,10 @@
+viral-hooks - adapted by GreenByte Studios
+Upstream: vyralcontent/content-skills
+Copyright (c) 2026 Vyral
+License: MIT (full text in LICENSE.txt)
+Source snapshot: charliemr99/charlies-content-production-skills
+Commit: 317aa3596469e6433101f613e7ef627c76ec71c9
+Path: payload/agents-skills/viral-hooks
+Git tree before adaptation: ca413e757e296d5468272d52cb7f7bdbe960c99b
+
+Changes: explicit activation, offline scope, portable references and whitespace.

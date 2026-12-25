@@ -73,6 +73,7 @@ if [[ -z "$SKILLS_DIR" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_skill_relationships.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_skill_package.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_baseline.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_media.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_state.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_selection.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_doctor.py"

@@ -1,0 +1,14 @@
+hyperframes-creative - adapted by GreenByte Studios
+Upstream: heygen-com/hyperframes
+Copyright 2026 HeyGen, Inc.
+License: Apache-2.0 (full text in LICENSE.txt)
+Source snapshot: charliemr99/charlies-content-production-skills
+Commit: 317aa3596469e6433101f613e7ef627c76ec71c9
+Path: payload/agents-skills/hyperframes-creative
+Git tree before adaptation: 1afda9bdea256c342cbe0ab9b2e152afc3958c09
+
+Changes: explicit activation, offline scope, portable references and whitespace.
+Where applicable: removed online setup, dependency bootstrap and remote
+example dependencies; restricted provider entry points and telemetry.
+No bundled sound effects or font files. Provider code, cloud examples
+and upstream test sources are for reference only, not invocation.

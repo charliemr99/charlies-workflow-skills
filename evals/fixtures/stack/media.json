@@ -1,0 +1,23 @@
+{
+  "language": "es",
+  "stream_language": "spa",
+  "width": 320,
+  "height": 240,
+  "fps": 24,
+  "takes": [
+    {"id": "A", "marker": "red", "rgb": [255, 0, 0], "caption": "UNO"},
+    {"id": "B", "marker": "blue", "rgb": [0, 0, 255], "caption": "DOS"}
+  ],
+  "shot_seconds": 2,
+  "audio_marks": [0.25, 2.25],
+  "tone_hz": 880,
+  "tone_seconds": 0.20,
+  "tolerance_seconds": 0.05,
+  "color_tolerance": 18,
+  "controls": {
+    "face": {"region": [130, 65, 60, 60], "rgb": [255, 192, 128]},
+    "color": {"region": [100, 12, 24, 24], "rgb": [0, 191, 191]},
+    "order": {"region": [10, 10, 24, 24]},
+    "captions": {"region": [112, 192, 96, 40]}
+  }
+}
