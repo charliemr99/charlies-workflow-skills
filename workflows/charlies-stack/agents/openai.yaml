@@ -1,0 +1,6 @@
+interface:
+  display_name: "Charlie's Stack"
+  short_description: "Route explicit requests to verified workflows"
+  default_prompt: "Use $charlies-stack to choose a verified workflow for my requested deliverable, respecting exclusions and existing approvals."
+policy:
+  allow_implicit_invocation: false
