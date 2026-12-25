@@ -355,6 +355,7 @@ class DoctorTests(unittest.TestCase):
         root = self.target / "hallmark"
         path = root / "PACKAGE_MANIFEST.json"
         manifest = load_manifest()
+        manifest["package_version"] = self.receipt["package_version"]
         installed = next(e for e in manifest["skills"] if e["name"] == "hallmark")
         installed["source"] = {"type": "upstream", "path": "original"}
         installed["source_digest"] = "1" * 64
