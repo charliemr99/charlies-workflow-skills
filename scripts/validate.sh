@@ -72,6 +72,7 @@ fi
 if [[ "$SKILLS_DIR" == "$ROOT_DIR/skills" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_skill_relationships.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_skill_package.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_baseline.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_lifecycle_proof.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_workflow.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_full_lifecycle.py"

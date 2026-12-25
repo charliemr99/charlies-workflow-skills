@@ -1,0 +1,286 @@
+{
+  "revisions": {
+    "engineering": "933954081f4fd8750b4edf79d73b435d52856ae7",
+    "content_pr": "73def40a4f8154319ee8e920599af2c5bc306efb",
+    "transfer": "317aa3596469e6433101f613e7ef627c76ec71c9",
+    "mode": "dfb45595d31ea5ab77164703fce60982b64c6ecb"
+  },
+  "legacy_names": [
+    "charlies-workflow",
+    "hallmark",
+    "emil-design-eng",
+    "ui-ux-pro-max",
+    "doc-it",
+    "pr-title-and-description",
+    "playwright",
+    "playwright-interactive",
+    "brainstorming",
+    "writing-plans",
+    "test-driven-development",
+    "using-git-worktrees",
+    "subagent-driven-development"
+  ],
+  "transfer": [
+    {
+      "name": "ad-creative",
+      "target": "agents",
+      "tree": "159f738f85105791bd2590cd3e164e53aa5c23d6",
+      "upstream": "coreyhaines31/marketingskills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Campaign variants are outside the editing chain."
+    },
+    {
+      "name": "general-video",
+      "target": "agents",
+      "tree": "eeeb2dc8c628fc355df1bc4e7a776f4939dac8d3",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Plan edits and assemble supplied footage."
+    },
+    {
+      "name": "hyperframes-animation",
+      "target": "agents",
+      "tree": "194b82f83cb4f7d614beb5a602fefafbcac90581",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Author motion, transitions and timing."
+    },
+    {
+      "name": "hyperframes-audio",
+      "target": "agents",
+      "tree": "b1aad4f47a267235bb6d2b7c85dcba1626f728b7",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Time and mix approved audio."
+    },
+    {
+      "name": "hyperframes-cli",
+      "target": "agents",
+      "tree": "7b6cf7851d330752126df781710aea81e4fb4bd1",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Provide local project, validation and render instructions."
+    },
+    {
+      "name": "hyperframes-core",
+      "target": "agents",
+      "tree": "85ce3f00d1ab2ec8d17165220d2a57245d52f026",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Define composition structure and deterministic playback."
+    },
+    {
+      "name": "hyperframes-creative",
+      "target": "agents",
+      "tree": "1afda9bdea256c342cbe0ab9b2e152afc3958c09",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Use visual planning and layout guidance without bundled fonts."
+    },
+    {
+      "name": "hyperframes-keyframes",
+      "target": "agents",
+      "tree": "7388a32ad3c69ce46e2ffca4beb462139e1e885c",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Plan keyframe timing and visual checks."
+    },
+    {
+      "name": "hyperframes-registry",
+      "target": "agents",
+      "tree": "7440883a4d978487c4e64370d3ad50080882d7be",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Resolve preinstalled components only; omit download steps."
+    },
+    {
+      "name": "hyperframes",
+      "target": "agents",
+      "tree": "7142bea6c179e84bdf44597e0d5fafd8fee91747",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Select the editing workflow and its domain helpers."
+    },
+    {
+      "name": "media-use",
+      "target": "agents",
+      "tree": "cfa7fd5a826e0533bfa80fa1777110f5176367ec",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Handle supplied media and color transforms without bundled audio."
+    },
+    {
+      "name": "motion-graphics",
+      "target": "agents",
+      "tree": "af656176e37dd18c040cbc13a673088c96468b65",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "included",
+      "reason": "Compose titles, captions and overlays."
+    },
+    {
+      "name": "product-launch-video",
+      "target": "agents",
+      "tree": "92bed3e05359716c17d47c27af8b690db3ef0c27",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "external_optional",
+      "reason": "Product launches are a separate production track."
+    },
+    {
+      "name": "review-animations",
+      "target": "agents",
+      "tree": "babe81c1ca0ae3c735fc537486cb120cd6645198",
+      "upstream": "emilkowalski/skills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Optional motion critique is not a render prerequisite."
+    },
+    {
+      "name": "social-content",
+      "target": "agents",
+      "tree": "05d19fe1aee3346263af207b3213d3893ba4c481",
+      "upstream": "coreyhaines31/marketingskills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Channel copy is optional for production."
+    },
+    {
+      "name": "video",
+      "target": "agents",
+      "tree": "2d8f9559c4b11593ebee87bacd1c08a1ea32eb4c",
+      "upstream": "coreyhaines31/marketingskills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Optional marketing strategy is independent of footage editing."
+    },
+    {
+      "name": "viral-captions-and-ctas",
+      "target": "agents",
+      "tree": "35778b9a4031bc118ab9cb6d6012819692c152db",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "included",
+      "reason": "Provide the creator profile with editorial captions and calls to action."
+    },
+    {
+      "name": "viral-hooks",
+      "target": "agents",
+      "tree": "ca413e757e296d5468272d52cb7f7bdbe960c99b",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "included",
+      "reason": "Provide the creator profile with editorial hooks."
+    },
+    {
+      "name": "viral-instagram-reels",
+      "target": "agents",
+      "tree": "21e069920f509d61086e8fac6debc8aa04e4a379",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Platform-specific planning is optional."
+    },
+    {
+      "name": "viral-short-form-ideas",
+      "target": "agents",
+      "tree": "f16b122b6f8d0542ff4994b83d0a0c4b229477b2",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Idea generation is optional for supplied footage."
+    },
+    {
+      "name": "viral-short-form",
+      "target": "agents",
+      "tree": "f1ee6ae1a0f21f7dac2662ac7592d79b26172a19",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Short-form strategy is not required to render a project."
+    },
+    {
+      "name": "viral-tiktok-content",
+      "target": "agents",
+      "tree": "70886633afff9304a1e23b153acf61b79f2049fa",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Platform-specific planning is optional."
+    },
+    {
+      "name": "viral-youtube-shorts",
+      "target": "agents",
+      "tree": "b8c63e19ee5e7638c53b9b5cd69bd332b6c2911e",
+      "upstream": "vyralcontent/content-skills",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Platform-specific planning is optional."
+    },
+    {
+      "name": "website-to-hyperframes",
+      "target": "agents",
+      "tree": "6fd39226fc994201a40382fab90f8bf045dbe5b7",
+      "upstream": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "decision": "external_optional",
+      "reason": "Website capture is not part of editing supplied footage."
+    },
+    {
+      "name": "charlies-content-workflow",
+      "target": "codex",
+      "tree": "2f921e5f1f5510139d197054a5c7e57897ad87bd",
+      "upstream": "charliemr99/charlies-workflow-skills",
+      "license": "MIT",
+      "decision": "included",
+      "reason": "Port the matching MIT workflow and reconcile local requirements."
+    },
+    {
+      "name": "playwright-interactive",
+      "target": "codex",
+      "tree": "2a27b35b763d03179bbd9958a0869a5ffa1cd39f",
+      "upstream": "openai/skills",
+      "license": "Apache-2.0",
+      "decision": "shared",
+      "reason": "Reuse the existing interactive helper and its notices."
+    },
+    {
+      "name": "playwright",
+      "target": "codex",
+      "tree": "76238713607687b3a9fac0364c5913a843215999",
+      "upstream": "openai/skills",
+      "license": "Apache-2.0",
+      "decision": "shared",
+      "reason": "Reuse the existing browser helper and its notices."
+    },
+    {
+      "name": "tatirous-content-workflow",
+      "target": "codex",
+      "tree": "d346604dcb158e8deaa082ef1736ea1bb19b6df7",
+      "upstream": "charliemr99/charlies-content-production-skills",
+      "license": "NOASSERTION",
+      "decision": "excluded",
+      "reason": "No explicit license for this payload. P09 ships a newly authored portable entry."
+    },
+    {
+      "name": "watch",
+      "target": "codex",
+      "tree": "1b6928a0f4e46d8ee1d8738fad7d178fb6755483",
+      "upstream": "bradautomates/claude-video",
+      "license": "MIT",
+      "decision": "external_optional",
+      "reason": "Optional analysis only; do not import plugin hooks or automation."
+    }
+  ]
+}

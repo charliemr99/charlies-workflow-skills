@@ -2,6 +2,32 @@
 
 This repository vendors skills from multiple sources. Repo-owned packaging files are MIT licensed under `LICENSE`. Vendored third-party content remains under its original license.
 
+## Stack source review (inventory only)
+
+The [source inventory](docs/source-inventory.md) records decisions, not new
+vendored files. Paths below refer to the
+[transfer snapshot](https://github.com/charliemr99/charlies-content-production-skills/tree/317aa3596469e6433101f613e7ef627c76ec71c9)
+and its `THIRD_PARTY_NOTICES.md`. The per-skill mapping is in
+[stack-baseline.json](evals/stack-baseline.json).
+
+| Source | License evidence at that revision |
+| --- | --- |
+| heygen-com/hyperframes | Apache-2.0: `licenses/HYPERFRAMES-APACHE-2.0.txt` |
+| coreyhaines31/marketingskills | MIT: `licenses/MARKETINGSKILLS-MIT.txt` |
+| vyralcontent/content-skills | MIT: `licenses/CONTENT-SKILLS-MIT.txt` |
+| emilkowalski/skills | MIT: `licenses/EMILKOWALSKI-SKILLS-MIT.txt` |
+| bradautomates/claude-video | MIT: `payload/codex-skills/watch/LICENSE` |
+| openai/skills (Playwright pair) | Apache-2.0: each helper's `LICENSE.txt` and `NOTICE.txt`. Retain the existing copies and Microsoft attribution below. |
+| charliemr99/charlies-workflow-skills | MIT: `payload/codex-skills/charlies-content-workflow/PACKAGE_LICENSE.txt` and sibling `PACKAGE_THIRD_PARTY_NOTICES.md` match the source package. |
+| Tatirou transfer copy | Maintainer attribution only. No explicit license identified; excluded. |
+
+Before importing any material, preserve the corresponding full license,
+copyright and applicable notices with the installed files, record changes,
+and verify separately licensed assets. The Mode source is a distinct MIT
+adaptation of cursor/plugins Pstack; retain `pstack/LICENSE` and
+`harness/pstack/claude-code/LICENSE` with any future port. Neither that
+adaptation nor the transfer payload is redistributed by this inventory.
+
 ## OpenAI Skill Validator
 
 The repository includes the OpenAI `skill-creator` `quick_validate.py` script,
