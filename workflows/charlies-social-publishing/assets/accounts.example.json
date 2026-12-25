@@ -1,0 +1,6 @@
+{
+  "accounts": [
+    {"platform": "demo", "account": "sample", "language": "en"},
+    {"platform": "demo", "account": "sample-es", "language": "es"}
+  ]
+}

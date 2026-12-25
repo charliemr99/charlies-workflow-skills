@@ -1,0 +1,6 @@
+interface:
+  display_name: "Charlie's Social Publishing"
+  short_description: "Review a finished master for simulated distribution"
+  default_prompt: "Use $charlies-social-publishing to prepare my exact batch for review. Stop before simulation until I confirm."
+policy:
+  allow_implicit_invocation: false

@@ -541,6 +541,63 @@
         "revision": "dfb45595d31ea5ab77164703fce60982b64c6ecb"
       },
       "notes": "Private Mode adaptation. See packages/pstack/PROVENANCE.md and LICENSE; stage with stack_mode.stage_mode before hashing."
+    },
+    {
+      "name": "charlies-social-publishing",
+      "kind": "workflow",
+      "package_path": "workflows/charlies-social-publishing",
+      "harnesses": [
+        "codex"
+      ],
+      "capabilities": [],
+      "resources": [],
+      "routing": {
+        "deliverables": [
+          "publish"
+        ],
+        "positive": [
+          "Prepare distribution of a finished master"
+        ],
+        "negative": [
+          "Make a video for Instagram"
+        ],
+        "inputs": [
+          "reviewed master",
+          "exact distribution details"
+        ],
+        "outputs": [
+          "confirmation request or verified distribution status"
+        ],
+        "maturity": "experimental",
+        "limits": [
+          "Preparation only until explicit confirmation of account, master, language, copy and time"
+        ],
+        "optional_capabilities": []
+      },
+      "category": "workflow",
+      "ownership": "greenbyte-authored",
+      "license": "MIT",
+      "adapted": false,
+      "activation": {
+        "role": "explicit-entry",
+        "implicit": false
+      },
+      "dependencies": {
+        "bundled": [],
+        "external_required": [],
+        "external_optional": []
+      },
+      "required_resources": [
+        "references/account-routing.md",
+        "references/publishing-runbook.md",
+        "assets/accounts.example.json",
+        "scripts/publishing.py"
+      ],
+      "source": {
+        "type": "repository-owned",
+        "path": "workflows/charlies-social-publishing"
+      },
+      "notes": "Codex only. Local review and simulated confirmation; no live adapter."
     }
   ]
 }
