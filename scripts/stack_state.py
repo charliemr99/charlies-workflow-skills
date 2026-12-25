@@ -30,6 +30,7 @@ def _ignored_mode_storage(repo: Path, base: Path) -> bool:
     # An ignored directory can still contain previously tracked files.
     relative = "./" + base.relative_to(repo).as_posix() + "/"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     git = ["git", "-C", str(repo), "-c", "core.excludesFile=/dev/null"]
     ignored = subprocess.run([*git, "check-ignore", "-q", "--", relative], env=env)
     if ignored.returncode == 1:

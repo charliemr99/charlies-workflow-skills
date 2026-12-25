@@ -118,7 +118,10 @@ class ModeTests(unittest.TestCase):
 
     def test_git_global_ignore_cannot_change_mode_storage_across_homes(self):
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)
-        (self.home / ".gitconfig").write_text("[core]\n\texcludesFile = ~/ignore\n")
+        # Case-insensitive filesystems may set a local override at git init.
+        subprocess.run(["git", "-C", str(self.project), "config", "--unset-all", "core.ignoreCase"])
+        (self.project / ".gitignore").write_text(".CHARLIES-MODE/\n")
+        (self.home / ".gitconfig").write_text("[core]\n\texcludesFile = ~/ignore\n\tignoreCase = true\n")
         (self.home / "ignore").write_text(".charlies-mode/\n")
         self.change(MODE)
         paths = self.invoke()
