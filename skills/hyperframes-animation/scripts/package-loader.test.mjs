@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ENV = "HYPERFRAMES_SKILL_PKG_VERSION";
@@ -25,14 +25,18 @@ test("hyperframesPackageSpec: env override wins", async () => {
 
 // (b) resolvable version (in-repo) pins the bundled hyperframes/@hyperframes/cli version.
 test("hyperframesPackageSpec: resolvable in-repo version pins it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hf-pkgloader-"));
   const prev = process.env[ENV];
   delete process.env[ENV];
   try {
-    const { hyperframesPackageSpec } = await import("./package-loader.mjs");
-    const spec = hyperframesPackageSpec("@hyperframes/producer");
-    assert.match(spec, /^@hyperframes\/producer@\d+\.\d+\.\d+/);
+    const loader = join(dir, "package-loader.mjs");
+    copyFileSync(join(HERE, "package-loader.mjs"), loader);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "hyperframes", version: "1.2.3" }));
+    const { hyperframesPackageSpec } = await import(pathToFileURL(loader).href);
+    assert.equal(hyperframesPackageSpec("@hyperframes/producer"), "@hyperframes/producer@1.2.3");
   } finally {
     if (prev !== undefined) process.env[ENV] = prev;
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -52,7 +56,9 @@ test("hyperframesPackageSpec: unresolvable falls back to @latest without throwin
         "",
       ].join("\n"),
     );
-    const res = spawnSync(process.execPath, [probe], { cwd: dir, encoding: "utf8" });
+    const res = spawnSync(process.execPath, [probe], {
+      cwd: dir, encoding: "utf8", env: { ...process.env, [ENV]: "" },
+    });
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout.trim(), "@hyperframes/producer@latest");
     assert.match(res.stderr, /using @latest/);

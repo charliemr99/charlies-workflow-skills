@@ -15,7 +15,7 @@ from test_skill_package import SCRIPT
 from test_stack_baseline import EDITING, EDITORIAL, ROOT, TATIROU
 
 
-class MediaTests(unittest.TestCase):
+class IsolatedTestCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -24,6 +24,8 @@ class MediaTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+
+class MediaTests(IsolatedTestCase):
     def test_direct_install(self):
         for harness in ("codex", "claude", "cursor"):
             target = self.home / harness
@@ -77,6 +79,59 @@ class MediaTests(unittest.TestCase):
                         self.assertNotRegex(line, r"^\s*(?:npx |heygen |git push |gh pr |"
                                             r"hyperframes (?:browser ensure|capture https?://|"
                                             r"upgrade|add |skills |auth |feedback|publish))", str(path))
+
+    def test_media_preflight(self):
+        from check_stack_media import require_media_tools
+
+        with patch("check_stack_media.shutil.which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "ffmpeg.*ffprobe"):
+                require_media_tools()
+        with patch("check_stack_media.shutil.which", return_value="/tools/fake"), \
+                patch("check_stack_media.subprocess.run"), \
+                patch("check_stack_media.ffmpeg", return_value=b""):
+            with self.assertRaisesRegex(RuntimeError, "drawtext.*libx264"):
+                require_media_tools()
+
+
+class EncodedMediaTests(IsolatedTestCase):
+    @classmethod
+    def setUpClass(cls):
+        from check_stack_media import require_media_tools
+
+        require_media_tools()
+
+    def test_burned_captions_match_each_shot(self):
+        from check_stack_media import check_master, create_project, encode, ffmpeg, make_takes
+
+        spec = json.loads((ROOT / "evals/fixtures/stack/media.json").read_text())
+        project = create_project(self.home, make_takes(self.home, spec), spec)
+        valid = encode(project, spec)
+        for name, overlay in {
+            "wrong-text": "drawtext=text=ONE:fontsize=24:fontcolor=white:x=(w-tw)/2:y=201:enable='lt(t,2)',"
+                          "drawtext=text=TWO:fontsize=24:fontcolor=white:x=(w-tw)/2:y=201:enable='gte(t,2)'",
+            "rectangle": "drawbox=135:201:50:18:white:fill",
+        }.items():
+            with self.subTest(name=name):
+                broken = project / f"{name}.mp4"
+                ffmpeg("-i", valid, "-map", "0", "-c", "copy", "-c:v", "libx264",
+                       "-vf", "drawbox=112:192:96:40:black:fill," + overlay, broken)
+                self.assertEqual(check_master(broken, spec)["errors"], ["captions"])
+
+    def test_timestamp_only_audio_drift(self):
+        from check_stack_media import check_master, create_project, encode, ffmpeg, make_takes
+
+        spec = json.loads((ROOT / "evals/fixtures/stack/media.json").read_text())
+        project = create_project(self.home, make_takes(self.home, spec), spec)
+        # Avoid AAC priming differences when shifting the first audio packet.
+        aligned = project / "aligned.mp4"
+        shifted = project / "shifted.mp4"
+        ffmpeg("-i", encode(project, spec), "-map", "0", "-c", "copy", "-c:a", "alac", aligned)
+        ffmpeg("-i", aligned, "-itsoffset", "0.2", "-i", aligned, "-map", "0:v",
+               "-map", "1:a", "-map", "0:s", "-c", "copy", shifted)
+        decode = ("-map", "0:a", "-f", "s16le", "-")
+        self.assertEqual(ffmpeg("-i", aligned, *decode), ffmpeg("-i", shifted, *decode))
+        self.assertEqual(check_master(aligned, spec)["errors"], [])
+        self.assertEqual(check_master(shifted, spec)["errors"], ["sync"])
 
     def test_simulated_stream_metadata_is_not_enough(self):
         self.assertTrue((ROOT / "scripts/check_stack_media.py").exists())

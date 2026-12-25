@@ -1,9 +1,9 @@
 // GreenByte adaptation: offline package; see NOTICE.txt.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 
@@ -182,6 +182,46 @@ function writeFakeEnv(root, producerIndexSource) {
   writeFileSync(join(sharpPackageDir, "index.mjs"), "export default function sharp() {}\n");
   return compositionDir;
 }
+
+describe("offline dependency roots", () => {
+  for (const helper of HELPERS) {
+    for (const scenario of ["shadow", "package link", "entry link", "traversal", "no root"]) {
+      it(`${basename(helper)} ignores untrusted packages: ${scenario}`, (t) => {
+        const root = mkdtempSync(join(tmpdir(), "hf-roots-"));
+        t.after(() => rmSync(root, { recursive: true, force: true }));
+        const project = join(root, "project");
+        const runtime = join(root, "runtime");
+        writeFakeEnv(project, 'throw new Error("SHADOW_LOADED");');
+        writeFakeEnv(runtime, 'throw new Error("TRUSTED_LOADED");');
+        const producer = join("node_modules", "@hyperframes", "producer");
+        const pkg = join(runtime, producer);
+        const shadow = join(project, producer);
+        if (scenario === "package link") {
+          rmSync(pkg, { recursive: true });
+          symlinkSync(shadow, pkg, "dir");
+        } else if (scenario === "entry link") {
+          rmSync(join(pkg, "index.mjs"));
+          symlinkSync(join(shadow, "index.mjs"), join(pkg, "index.mjs"));
+        } else if (scenario === "traversal") {
+          writeFileSync(join(pkg, "package.json"), JSON.stringify({
+            name: "@hyperframes/producer", main: `../../../../project/${producer}/index.mjs`,
+          }));
+        }
+        const result = spawnSync(process.execPath, [helper, project], {
+          cwd: scenario === "shadow" ? project : root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: [join(project, "node_modules", ".bin"), process.env.PATH].join(delimiter),
+            HYPERFRAMES_SKILL_NODE_MODULES: scenario === "no root" ? "" : join(runtime, "node_modules"),
+          },
+        });
+        assert.doesNotMatch(result.stderr, /SHADOW_LOADED/);
+        assert.match(result.stderr, scenario === "shadow" ? /TRUSTED_LOADED/ : /Missing local packages/);
+      });
+    }
+  }
+});
 
 function runHelper(helper, root, compositionDir) {
   const result = spawnSync(process.execPath, [helper, compositionDir, "--out", join(root, "out")], {

@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Offline QA for the small two-shot Stack calibration fixture, not arbitrary uploads."""
+"""Offline QA for the small two-shot Stack calibration fixture, not arbitrary uploads.
+
+Local tests need ffprobe and FFmpeg with drawtext, a default font and libx264 on PATH.
+Rendering also needs Node.js 22+, HYPERFRAMES_CLI and HYPERFRAMES_BROWSER_PATH
+pointing to an existing local CLI and Chrome executable.
+"""
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -23,6 +30,31 @@ def ffmpeg(*args) -> bytes:
         ["ffmpeg", "-nostdin", "-v", "error", "-xerror", *args],
         check=True, capture_output=True, timeout=60,
     ).stdout
+
+
+def require_media_tools() -> None:
+    """Require the local FFmpeg build used by the synthetic fixture."""
+    missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
+    if missing:
+        raise RuntimeError(f"Missing {', '.join(missing)} on PATH. Provide FFmpeg and ffprobe "
+                           "with drawtext and libx264 support.")
+    try:
+        subprocess.run(["ffprobe", "-version"], check=True, capture_output=True, timeout=10)
+        for listing, feature in (("-filters", "drawtext"), ("-encoders", "libx264")):
+            rows = ffmpeg("-hide_banner", listing).decode().splitlines()
+            if not any(row.split()[1:2] == [feature] for row in rows):
+                missing.append(feature)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"Check the ffmpeg and ffprobe executables on PATH: {error}") from error
+    if missing:
+        raise RuntimeError(f"FFmpeg lacks {', '.join(missing)}. Use a full FFmpeg build with "
+                           "the drawtext filter and libx264 encoder on PATH.")
+    try:
+        ffmpeg("-f", "lavfi", "-i", "color=s=96x40,drawtext=text=UNO:fontsize=24",
+               "-frames:v", "1", "-c:v", "libx264", "-f", "null", "-")
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError("FFmpeg cannot render text with libx264. Check drawtext, the default "
+                           f"font and the encoder: {error.stderr.decode(errors='replace').strip()}") from error
 
 
 def probe(path: Path) -> list[dict]:
@@ -57,20 +89,36 @@ def make_takes(root: Path, spec: Doc) -> list[Path]:
     return takes
 
 
+def caption_image(text: str, width: int, height: int, *output: str | Path) -> bytes:
+    return ffmpeg("-f", "lavfi", "-i", f"color=black:s={width}x{height},"
+                  f"drawtext=text='{text}':fontsize=24:fontcolor=white:x=(w-tw)/2:y=9",
+                  "-frames:v", "1", "-pix_fmt", "rgb24", *output)
+
+
+@functools.lru_cache(maxsize=16)
+def caption_reference(text: str, width: int, height: int) -> bytes:
+    # Regenerate from the expected cue, never from the editable project or master.
+    return caption_image(text, width, height, "-f", "rawvideo", "-")
+
+
 def create_project(root: Path, takes: list[Path], spec: Doc) -> Path:
     project = root / "edit"
     project.mkdir()
     duration = spec["shot_seconds"]
     clips = []
     cues = []
+    x, y, w, h = spec["controls"]["captions"]["region"]
     for i, (take, shot) in enumerate(zip(takes, spec["takes"])):
         shutil.copyfile(take, project / take.name)
+        # Separate timed overlays keep browser font substitution out of calibration.
+        caption = project / f"caption-{i}.png"
+        caption_image(shot["caption"], w, h, caption)
         start = i * duration
         timing = f'class="clip" data-start="{start}" data-duration="{duration}"'
         clips.extend([
             f'<video id="v{i}" {timing} data-track-index="0" src="{take.name}" muted playsinline></video>',
             f'<audio id="a{i}" {timing} data-track-index="1" src="{take.name}"></audio>',
-            f'<div id="c{i}" {timing} data-track-index="2">{shot["caption"]}</div>',
+            f'<img id="c{i}" {timing} data-track-index="2" src="{caption.name}" alt="{shot["caption"]}">',
         ])
         cues.append(f"{i + 1}\n00:00:{start:02},000 --> 00:00:{start+duration:02},000\n"
                     f'{shot["caption"]}\n')
@@ -80,8 +128,7 @@ def create_project(root: Path, takes: list[Path], spec: Doc) -> Path:
 body {{ margin:0; background:black }}
 main {{ position:relative; width:{spec['width']}px; height:{spec['height']}px }}
 video {{ position:absolute; inset:0 }}
-.clip:not(video, audio) {{ position:absolute; top:192px; width:100%;
-  text-align:center; color:white; font:bold 24px/40px monospace }}
+img {{ position:absolute; left:{x}px; top:{y}px; width:{w}px; height:{h}px }}
 </style></head><body>
 <main data-composition-id="edit" data-no-timeline data-start="0" data-duration="{duration * len(takes)}"
       data-width="{spec['width']}" data-height="{spec['height']}">
@@ -151,8 +198,12 @@ def picture_errors(frames: bytes, spec: Doc) -> set[str]:
             x, y, w, h = control["region"]
             pixels = b"".join(frame[(j*width+x)*3:(j*width+x+w)*3] for j in range(y, y+h))
             if key == "captions":
-                # The fixture's subtitle band is otherwise entirely black.
-                if sum(p > 175 for p in pixels[::3]) < 90:
+                reference = caption_reference(shot["caption"], w, h)
+                # Scale error by glyph intensity, not the mostly black background.
+                # Allow small codec artifacts but penalize both extra and missing ink.
+                ink = sum(reference)
+                error = sum(abs(a - b) for a, b in zip(pixels, reference))
+                if not ink or len(reference) != len(pixels) or error > 0.15 * ink:
                     errors.add(key)
                 continue
             target = control.get("rgb", shot["rgb"])
@@ -160,6 +211,39 @@ def picture_errors(frames: bytes, spec: Doc) -> set[str]:
                 if sum(abs(p-value) for p in pixels[channel::3]) > w*h*spec["color_tolerance"]:
                     errors.add(key)
     return errors
+
+
+def timeline_in_sync(path: Path, spec: Doc, sample_rate: int) -> bool:
+    # Decoded frame PTS account for edit lists, AAC priming and video reordering.
+    # Raw RGB and PCM pipes alone discard timestamps, including mid-stream gaps.
+    raw = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_frames", "-show_entries",
+         "frame=media_type,pts_time,pkt_pts_time,nb_samples", "-of", "json", path],
+        stderr=subprocess.PIPE, timeout=30,
+    )
+    frames = json.loads(raw)["frames"]
+    video = [f for f in frames if f.get("media_type") == "video"]
+    audio = [f for f in frames if f.get("media_type") == "audio"]
+    if not video or not audio or sample_rate <= 0:
+        return False
+
+    def pts(frame: Doc) -> float:
+        # FFmpeg 4 uses pkt_pts_time for decoded frame PTS.
+        return float(frame.get("pts_time", frame.get("pkt_pts_time", "nan")))
+
+    origin = pts(video[0])
+    tolerance = spec["tolerance_seconds"]
+    for index, frame in enumerate(video):
+        if not math.isclose(pts(frame) - origin, index / spec["fps"], abs_tol=tolerance):
+            return False
+    samples = 0
+    for frame in audio:
+        if not math.isclose(pts(frame) - origin, samples / sample_rate, abs_tol=tolerance):
+            return False
+        if not frame.get("nb_samples"):
+            return False
+        samples += frame["nb_samples"]
+    return True
 
 
 def in_sync(pcm: bytes, spec: Doc) -> bool:
@@ -209,7 +293,8 @@ def check_master(path: Path, expected: Doc) -> Doc:
                         "-f", "rawvideo", "-")
         errors.update(picture_errors(frames, expected))
         pcm = ffmpeg("-i", path, "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-")
-        if not in_sync(pcm, expected):
+        sample_rate = int(by_type.get("audio", {}).get("sample_rate", 0))
+        if not in_sync(pcm, expected) or not timeline_in_sync(path, expected, sample_rate):
             errors.add("sync")
         subtitles = ffmpeg("-i", path, "-map", "0:s:0", "-f", "srt", "-").decode()
         cues = subtitles.strip().split("\n\n")
@@ -232,6 +317,7 @@ def check_master(path: Path, expected: Doc) -> Doc:
 
 def render(root: Path, spec: Doc) -> Doc:
     """Exercise the actual local HyperFrames runtime in a fresh project."""
+    require_media_tools()
     cli = os.environ.get("HYPERFRAMES_CLI") or shutil.which("hyperframes")
     if not cli or not Path(cli).is_file():
         raise RuntimeError("Set HYPERFRAMES_CLI to an existing local CLI or .mjs entry")

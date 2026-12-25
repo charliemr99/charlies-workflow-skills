@@ -1,8 +1,7 @@
 // GreenByte adaptation: offline package; see NOTICE.txt.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, parse, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -19,7 +18,9 @@ export async function importPackagesOrBootstrap(packageNames, options = {}) {
     else missing.push(packageName);
   }
 
-  if (missing.length) throw new Error("Missing local packages: " + missing.join(", "));
+  if (missing.length) throw new Error(
+    `Missing local packages: ${missing.join(", ")}. Set ${NODE_MODULES_ENV} to a trusted absolute node_modules directory.`,
+  );
   const modules = {};
   for (const [packageName, entry] of entries) {
     modules[packageName] = await import(pathToFileURL(entry).href);
@@ -131,27 +132,34 @@ export function hyperframesPackageSpec(packageName) {
 }
 
 function resolvePackageEntry(packageName) {
-  const bases = [process.cwd(), HERE, ...envNodeModulesDirs(), ...nodeModulesDirsFromPath()];
   const { rootName, subpath } = splitPackageSpecifier(packageName);
-
-  const seen = new Set();
-  for (const base of bases) {
-    const normalized = resolve(base);
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-
+  // Only operator-selected runtimes. Node's resolver also searches ancestors
+  // and global paths, even when seeded with an explicit search directory.
+  for (const base of envNodeModulesDirs()) {
+    if (!isAbsolute(base) || basename(base) !== "node_modules") continue;
     try {
-      return createRequire(join(normalized, "__hyperframes_skill_loader__.cjs")).resolve(
-        packageName,
-      );
+      const root = realpathSync(base);
+      if (root !== join(realpathSync(dirname(base)), "node_modules")) continue;
+      const packageDir = containedPath(root, rootName);
+      const manifest = JSON.parse(readFileSync(containedPath(packageDir, "package.json"), "utf8"));
+      if (manifest.name !== rootName) continue;
+      const requestedExport = subpath ? manifest.exports?.[`./${subpath}`] : manifest.exports;
+      const entry = exportEntry(requestedExport) ??
+        (!subpath ? (manifest.module ?? manifest.main ?? "index.js") : null);
+      if (!entry) continue;
+      const path = containedPath(packageDir, entry);
+      if (statSync(path).isFile()) return path;
     } catch {
-      const packageDir = findPackageDir(normalized, rootName);
-      const packageEntry = packageDir ? readPackageEntry(packageDir, subpath) : null;
-      if (packageEntry) return packageEntry;
+      // Missing or invalid packages cannot expand the trusted search path.
     }
   }
-
   return null;
+}
+
+function containedPath(parent, child) {
+  const path = realpathSync(resolve(parent, child));
+  if (!path.startsWith(parent + sep)) throw new Error("Path escapes runtime package");
+  return path;
 }
 
 function splitPackageSpecifier(packageName) {
@@ -190,44 +198,6 @@ function readPackageVersion(packageJsonPath) {
 
 function envNodeModulesDirs() {
   return (process.env[NODE_MODULES_ENV] ?? "").split(delimiter).filter(Boolean);
-}
-
-function nodeModulesDirsFromPath() {
-  const dirs = [];
-  for (const entry of (process.env.PATH ?? "").split(delimiter)) {
-    if (!entry.endsWith(`${join("node_modules", ".bin")}`)) continue;
-    dirs.push(dirname(entry));
-  }
-  return dirs;
-}
-
-function findPackageDir(base, packageName) {
-  const packageSegments = packageName.split("/");
-  const roots =
-    basename(base) === "node_modules"
-      ? [base]
-      : ancestors(base).map((ancestor) => join(ancestor, "node_modules"));
-
-  for (const root of roots) {
-    const packageDir = join(root, ...packageSegments);
-    if (existsSync(join(packageDir, "package.json"))) return packageDir;
-  }
-  return null;
-}
-
-function readPackageEntry(packageDir, subpath = "") {
-  try {
-    const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
-    const requestedExport = subpath ? manifest.exports?.[`./${subpath}`] : manifest.exports;
-    const entry =
-      exportEntry(requestedExport) ??
-      (!subpath ? (manifest.module ?? manifest.main ?? "index.js") : null);
-    if (!entry) return null;
-    const entryPath = join(packageDir, entry);
-    return existsSync(entryPath) ? entryPath : null;
-  } catch {
-    return null;
-  }
 }
 
 function exportEntry(exports) {
