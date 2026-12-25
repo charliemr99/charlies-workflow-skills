@@ -302,7 +302,16 @@ def _historical_names() -> set[str]:
     inventory = ROOT / "evals/stack-baseline.json"
     if inventory.is_file():
         return set(json.loads(inventory.read_text(encoding="utf-8"))["legacy_names"])
-    from stack_selection import HISTORICAL
+    try:
+        from stack_selection import HISTORICAL
+    except ModuleNotFoundError as error:
+        if error.name != "stack_selection":
+            raise
+        # Standalone doctor on the original engineering-only checkout.
+        legacy = load_manifest()["skills"]
+        if len(legacy) != 13:
+            raise ValueError("missing historical engineering inventory")
+        return {entry["name"] for entry in legacy}
 
     return set(HISTORICAL)
 

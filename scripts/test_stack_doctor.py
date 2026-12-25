@@ -160,6 +160,12 @@ class DoctorTests(unittest.TestCase):
             plan = doctor.plan_migration(self.target, load_manifest())
         self.assertEqual(plan["conflicts"], [])
         self.assertEqual(plan["next_receipt"]["preserved_legacy"], sorted(HISTORICAL))
+        historical = load_manifest()
+        historical["skills"] = [e for e in historical["skills"] if e["name"] in HISTORICAL]
+        with mock.patch.object(doctor, "ROOT", self.home), mock.patch.dict(
+                sys.modules, {"stack_selection": None}), mock.patch.object(
+                doctor, "load_manifest", return_value=historical):
+            self.assertEqual(doctor._historical_names(), set(HISTORICAL))
 
     def test_legacy_content_retains_all_originals(self):
         skill = self.target / CONTENT / "SKILL.md"

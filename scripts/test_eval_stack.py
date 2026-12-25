@@ -106,6 +106,10 @@ class StackTests(unittest.TestCase):
         negative = next(r for r in runs if r["variant"] == "uninvoked")
         negative["versions"]["tools"] = {}
         self.assertTrue(summarize(runs)["release_ready"])
+        negative["tool_calls"] = 1
+        self.assertFalse(summarize(runs)["release_ready"])
+        negative["tool_calls"] = 0
+        self.assertTrue(summarize(runs)["release_ready"])
         del negative["versions"]["cli"]
         self.assertFalse(summarize(runs)["release_ready"])
 

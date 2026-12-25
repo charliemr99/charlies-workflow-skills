@@ -124,7 +124,7 @@ def observed_versions(run: Doc, plan: Doc) -> bool:
     cli, tools = versions.get("cli"), versions.get("tools")
     if not isinstance(cli, str) or not cli.strip() or not isinstance(tools, dict):
         return False
-    if plan["expected_route"] and not tools:
+    if (plan["expected_route"] or run.get("tool_calls")) and not tools:
         return False
     return all(isinstance(value, str) and value.strip() for item in tools.items() for value in item)
 
