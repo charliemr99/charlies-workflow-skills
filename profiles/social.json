@@ -1,0 +1,8 @@
+{
+  "name": "social",
+  "workflows": [
+    "charlies-stack",
+    "charlies-social-publishing"
+  ],
+  "skills": []
+}

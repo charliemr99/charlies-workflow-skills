@@ -1,0 +1,8 @@
+{
+  "name": "filmmaker",
+  "workflows": [
+    "charlies-stack",
+    "tatirous-content-workflow"
+  ],
+  "skills": []
+}

@@ -44,6 +44,37 @@ Exit status is 0 for a completed inspection without receipt conflicts
 errors. No receipt means no managed installation, not permission to adopt.
 Keep reports local: they include the destination and installed names.
 
+## Choosing a selection
+
+With an explicit destination but no selector, installation still selects the
+historical 13 engineering skills and prints a warning. No profile is a
+default. Use `--workflow NAME` to install a workflow and its dependencies
+without Stack, or explicitly request a profile. Each profile includes Stack.
+
+| Profile | Additional selections |
+| --- | --- |
+| `developer` | `charlies-workflow` and its engineering helpers |
+| `advanced-developer` | `charlies-mode` (Codex only) |
+| `creator` | `charlies-content-workflow`, `viral-hooks`, `viral-captions-and-ctas` |
+| `filmmaker` | `tatirous-content-workflow` and its 11 editing helpers |
+| `social` | `charlies-social-publishing` (Codex only) |
+| `full` | All compatible selections above |
+
+Preview `--profile full --dry-run` first. Claude Code and Cursor exclude Mode
+and publishing; requesting either explicitly fails. Installing Mode does not
+enable it. Stack defaults to stable engineering unless you explicitly select
+Mode or set a local preference. Installation never authorizes publication.
+
+Cursor and Tatirou on Claude Code have experimental package-only coverage.
+These combinations require explicit selection, including through `full`.
+The matrix simulates resolution, not live harness discovery or execution.
+Use `validate.sh` for strict sources and `doctor.sh` for installed adapter
+metadata. Do not run strict schema checks on harness-specific frontmatter.
+
+Tatirou bundles skills, not runtimes. Check HyperFrames, Node.js 22+, Chrome,
+FFmpeg (drawtext and libx264) and ffprobe for the media phase. Local
+transcription is optional. None is downloaded or required at install time.
+
 ## Migration procedure
 
 The standalone doctor is read-only. The following commands require the
@@ -68,6 +99,8 @@ integrated installer with migration support. Check `install.sh --help` first.
    roots in `preserved_legacy`. Content has no bundled engineering dependency
    in the new receipt, so engineering can be updated separately. The installed
    content workflow and its metadata remain historical until explicitly updated.
+   Preview `update.sh --workflow charlies-content-workflow --dry-run` with
+   the same destination before replacing the historical workflow.
 3. Apply only a clean plan. The installer rechecks the current destination
    and journals the change. Retain the transaction ID for rollback. Do not
    edit files concurrently. Migration does not update the installed workflows.
@@ -87,6 +120,19 @@ this with migration.
 
 For v1, uninstall without a selector still removes the managed selection.
 With the integrated v2 installer, no selector only previews the scope:
-choose a root with `--skill NAME` or use `--all` for full removal. A unit
-still needed by another consumer remains installed. Removing the last
-consumer restores a verified pre-install original where one exists.
+choose a direct root with `--workflow NAME` or `--skill NAME`, remove a profile
+with `--profile NAME`, or use `--all` for full removal. Removing a profile
+retains direct selections and units still required by another profile.
+Removing the last consumer restores a verified pre-install original where
+one exists. Use the same destination and harness throughout, for example:
+
+```bash
+dest=(--scope project --project-dir "../my project" --harness codex)
+./scripts/install.sh "${dest[@]}" --workflow charlies-content-workflow
+./scripts/install.sh "${dest[@]}" --profile creator
+./scripts/update.sh "${dest[@]}" --profile creator --dry-run
+./scripts/uninstall.sh "${dest[@]}" --profile creator
+./scripts/doctor.sh "${dest[@]}"
+```
+
+On a fresh destination this leaves only the directly selected content workflow.

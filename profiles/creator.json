@@ -1,0 +1,11 @@
+{
+  "name": "creator",
+  "workflows": [
+    "charlies-stack",
+    "charlies-content-workflow"
+  ],
+  "skills": [
+    "viral-hooks",
+    "viral-captions-and-ctas"
+  ]
+}

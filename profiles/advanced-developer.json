@@ -1,0 +1,8 @@
+{
+  "name": "advanced-developer",
+  "workflows": [
+    "charlies-stack",
+    "charlies-mode"
+  ],
+  "skills": []
+}

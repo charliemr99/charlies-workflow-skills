@@ -14,7 +14,8 @@ Usage: scripts/validate.sh [options]
 
 Options:
   --skills-dir PATH
-      Check a flat installation instead of the checkout's skills/ and workflows/.
+      Check strict, flat Agent Skills copies (e.g. Codex). Use doctor.sh
+      for installed Claude Code or Cursor invocation extensions.
   --validator PATH
       Path to the commit-pinned Codex quick_validate.py.
   --python PATH
@@ -70,12 +71,16 @@ if ! command -v "$UVX_BIN" >/dev/null 2>&1; then
 fi
 
 if [[ -z "$SKILLS_DIR" ]]; then
+  for script in "$ROOT_DIR"/scripts/*.sh; do
+    bash -n "$script"
+  done
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_skill_relationships.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_skill_package.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_baseline.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_media.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_state.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_selection.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_matrix.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_doctor.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_routes.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_stack.py"
@@ -98,8 +103,10 @@ if [[ -z "$SKILLS_DIR" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-lifecycle-proof.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-workflow-contract.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-content-workflow-contract.py"
+  echo "Validating strict source metadata (adapter copies tested separately)"
   sources=("$ROOT_DIR/skills"/* "$ROOT_DIR/workflows"/*)
 else
+  echo "Validating strict flat copies; use doctor.sh for harness-specific metadata"
   sources=("$SKILLS_DIR"/*)
 fi
 
@@ -116,4 +123,8 @@ for skill_dir in "${sources[@]}"; do
   "$UVX_BIN" --from "$REFERENCE_VALIDATOR" agentskills validate "$skill_dir"
 done
 
-echo "All bundled skills and package contracts are valid."
+if [[ -z "$SKILLS_DIR" ]]; then
+  echo "All bundled skills and package contracts are valid."
+else
+  echo "Flat skill metadata validation complete."
+fi

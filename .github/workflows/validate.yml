@@ -28,19 +28,27 @@ jobs:
       - name: Install validator dependency
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
 
+      - name: Prepare synthetic media checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          ffprobe -version
+          ffmpeg -hide_banner -filters | grep -w drawtext
+          ffmpeg -hide_banner -encoders | grep -w libx264
+
       - name: Check authored formats
         run: |
-          for script in scripts/{install,update,uninstall,validate}.sh; do
-            bash -n "$script"
+          for profile in profiles/*.json; do
+            python -m json.tool "$profile" >/dev/null
           done
           python -m json.tool manifest.json >/dev/null
           python -m json.tool evals/charlies-workflow-cases.json >/dev/null
           python -m json.tool evals/deterministic-lifecycle.json >/dev/null
 
-      - name: Validate bundled skills and contracts
+      - name: Validate strict sources, package contracts and adapter matrix
         run: ./scripts/validate.sh
 
-      - name: Exercise project and user install round trips
+      - name: Check strict Codex copies and adapted Claude Code metadata
         run: |
           project="$RUNNER_TEMP/project"
           user_home="$RUNNER_TEMP/user-home"
@@ -70,6 +78,7 @@ jobs:
             --skill charlies-workflow
           user_target="$user_home/.claude/skills"
           test -f "$user_target/.charlies-workflow-skills/receipt.json"
+          HOME="$user_home" ./scripts/doctor.sh --scope user --harness claude
           grep -q '^disable-model-invocation: true$' \
             "$user_target/charlies-workflow/SKILL.md"
           HOME="$user_home" ./scripts/uninstall.sh --scope user --harness claude

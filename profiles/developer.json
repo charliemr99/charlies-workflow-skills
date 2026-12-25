@@ -1,0 +1,8 @@
+{
+  "name": "developer",
+  "workflows": [
+    "charlies-stack",
+    "charlies-workflow"
+  ],
+  "skills": []
+}
