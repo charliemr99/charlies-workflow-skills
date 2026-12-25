@@ -119,7 +119,8 @@ def verify(name: str, entries: Doc, records: Doc, receipt: Doc, caps: Doc) -> Do
         for key in entry["resources"]:
             if unit == MODE and key == "packages/pstack":
                 archive = path / "private/pstack.zip"
-                if hashlib.sha256(archive.read_bytes()).hexdigest() != record["archive_sha256"]:
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                if not (digest == record.get("archive_sha256") == entry["source"].get("archive_sha256")):
                     return result("blocked", "Mode archive mismatch.", missing=[unit])
                 continue
             proof = receipt["resources"][key]

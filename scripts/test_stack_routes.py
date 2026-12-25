@@ -113,6 +113,34 @@ class StackRoutes(unittest.TestCase):
             request["run"] = run
         return self.route(request)
 
+    def test_mode_archive_must_match_catalog_even_when_receipt_matches_files(self):
+        archive = self.target / MODE / "private/pstack.zip"
+        archive.parent.mkdir(parents=True)
+        archive.write_bytes(b"fixture")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.entries[MODE]["resources"] = ["packages/pstack"]
+        self.entries[MODE]["source"]["archive_sha256"] = digest
+        write(self.catalog, {"entries": self.entries})
+        self.refresh(STACK)
+        self.install(MODE)
+        record = self.receipt["skills"][-1]
+        record["archive_sha256"] = digest
+        self.refresh(MODE)
+        self.assertEqual(self.ask(workflow=MODE)["status"], "route")
+
+        record["archive_sha256"] = "0" * 64
+        self.refresh(MODE)
+        self.assertEqual(self.ask(workflow=MODE)["status"], "blocked")
+
+        record["archive_sha256"] = digest
+        archive.write_bytes(b"different build")
+        self.refresh(MODE)
+        self.assertEqual(self.ask(workflow=MODE)["status"], "blocked")
+
+        record["archive_sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.refresh(MODE)
+        self.assertEqual(self.ask(workflow=MODE)["status"], "blocked")
+
     def test_routes_respect_explicit_scope(self):
         cases = json.loads((ROOT / "evals/stack-routes.json").read_text())["cases"]
         for name in (DEV, MODE, CONTENT, STUDIO, SOCIAL):

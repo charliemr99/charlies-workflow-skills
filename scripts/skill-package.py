@@ -316,6 +316,14 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
                     or entry["source"].get("archive_sha256") != ARCHIVE_SHA256):
                 raise PackageError("Mode resource build mismatch")
             previous = _entry_map(prior).get(name) if prior else None
+            if (previous and previous["source"].get("revision") == REVISION
+                    and (not previous["source"].get("archive_sha256")
+                         or not previous.get("archive_sha256") or not previous.get("mode_root"))):
+                raise PackageError(
+                    "Unpinned Mode installation: use the original HOME to finish any open runs "
+                    "and back up journals under $HOME/.charlies-mode before continuing. "
+                    "Then uninstall and reinstall charlies-mode; old runs are not migrated."
+                )
             pinned = None
             if previous and previous["source"] == entry["source"]:
                 pinned = previous.get("mode_root")

@@ -66,6 +66,28 @@ class ModeTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
         self.assertEqual(journal.read_text(), "private")
 
+    def test_update_blocks_unpinned_mode_without_abandoning_journals(self):
+        self.change(MODE)
+        receipt = json.loads(self.receipt.read_text())
+        record = receipt["skills"][0]
+        record["source"].pop("archive_sha256")
+        record.pop("archive_sha256")
+        root = Path(record.pop("mode_root"))
+        legacy = self.home / ".charlies-mode" / root.relative_to(self.base)
+        journal = legacy.parent / "runs/demo/handoff.md"
+        journal.parent.mkdir(parents=True)
+        journal.write_text("private")
+        original = json.dumps(receipt)
+        self.receipt.write_text(original)
+
+        error = self.change(MODE, "update", success=False)
+        for hint in ("$HOME/.charlies-mode", "back up", "uninstall", "reinstall"):
+            self.assertIn(hint, error)
+        self.assertEqual(self.receipt.read_text(), original)
+        self.assertEqual(tree_digest(self.wrapper), record["installed_digest"])
+        self.assertEqual(journal.read_text(), "private")
+        self.assertFalse(self.base.exists())
+
     def test_pickup_rejects_receipt_drift(self):
         self.change(MODE)
         original = self.receipt.read_bytes()
@@ -93,6 +115,21 @@ class ModeTests(unittest.TestCase):
             self.change(MODE, "update")
             self.assertEqual(self.invoke(), paths)
         self.assertFalse(self.base.exists())
+
+    def test_git_global_ignore_cannot_change_mode_storage_across_homes(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        (self.home / ".gitconfig").write_text("[core]\n\texcludesFile = ~/ignore\n")
+        (self.home / "ignore").write_text(".charlies-mode/\n")
+        self.change(MODE)
+        paths = self.invoke()
+        journal = Path(paths["journal"])
+        journal.write_text("private")
+        with patch.dict(os.environ, HOME=str(self.home / "changed")):
+            self.assertEqual(self.invoke(), paths)
+            self.change(MODE, "update")
+            self.assertEqual(self.invoke(), paths)
+        self.assertFalse(journal.is_relative_to(self.project))
+        self.assertEqual(journal.read_text(), "private")
 
     def test_git_sibling_requires_ignored_and_untracked_storage(self):
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)
