@@ -213,7 +213,7 @@ def picture_errors(frames: bytes, spec: Doc) -> set[str]:
     return errors
 
 
-def timeline_in_sync(path: Path, spec: Doc, sample_rate: int) -> bool:
+def timeline_in_sync(path: Path, spec: Doc, sample_rate: int, pcm: bytes) -> bool:
     # Decoded frame PTS account for edit lists, AAC priming and video reordering.
     # Raw RGB and PCM pipes alone discard timestamps, including mid-stream gaps.
     raw = subprocess.check_output(
@@ -236,24 +236,35 @@ def timeline_in_sync(path: Path, spec: Doc, sample_rate: int) -> bool:
     for index, frame in enumerate(video):
         if not math.isclose(pts(frame) - origin, index / spec["fps"], abs_tol=tolerance):
             return False
-    samples = 0
+    samples = array("h", pcm)
+    duration = len(spec["audio_marks"]) * spec["shot_seconds"]
+    if abs(len(samples) / RATE - duration) > tolerance:
+        return False
+    # Place each frame on the video clock before applying the tone tolerance.
+    # Probe counts use the source rate; the PCM pipe resamples to RATE.
+    aligned = array("h", [0]) * (len(samples) + round(tolerance * RATE))
+    source_samples = 0
+    start = 0
     for frame in audio:
-        if not math.isclose(pts(frame) - origin, samples / sample_rate, abs_tol=tolerance):
+        timestamp = pts(frame) - origin
+        if not math.isclose(timestamp, source_samples / sample_rate, abs_tol=tolerance):
             return False
         if not frame.get("nb_samples"):
             return False
-        samples += frame["nb_samples"]
-    return True
+        source_samples += frame["nb_samples"]
+        end = round(source_samples * RATE / sample_rate)
+        offset = round(timestamp * RATE)
+        chunk = samples[start + max(0, -offset):end]
+        dest = max(0, offset)
+        aligned[dest:dest + len(chunk)] = chunk
+        start = end
+    return abs(start - len(samples)) <= 1 and in_sync(aligned, spec)
 
 
-def in_sync(pcm: bytes, spec: Doc) -> bool:
-    samples = array("h", pcm)
+def in_sync(samples: array, spec: Doc) -> bool:
     step = RATE // 100
     marks = spec["audio_marks"]
     tolerance = spec["tolerance_seconds"]
-    duration = len(marks) * spec["shot_seconds"]
-    if abs(len(samples) / RATE - duration) > tolerance:
-        return False
     # Count positive zero crossings in the steady part of each reference tone.
     for mark in marks:
         pulse = samples[round((mark + tolerance) * RATE):
@@ -294,7 +305,7 @@ def check_master(path: Path, expected: Doc) -> Doc:
         errors.update(picture_errors(frames, expected))
         pcm = ffmpeg("-i", path, "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-")
         sample_rate = int(by_type.get("audio", {}).get("sample_rate", 0))
-        if not in_sync(pcm, expected) or not timeline_in_sync(path, expected, sample_rate):
+        if not timeline_in_sync(path, expected, sample_rate, pcm):
             errors.add("sync")
         subtitles = ffmpeg("-i", path, "-map", "0:s:0", "-f", "srt", "-").decode()
         cues = subtitles.strip().split("\n\n")

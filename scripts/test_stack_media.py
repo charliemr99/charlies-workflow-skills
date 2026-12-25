@@ -133,6 +133,20 @@ class EncodedMediaTests(IsolatedTestCase):
         self.assertEqual(check_master(aligned, spec)["errors"], [])
         self.assertEqual(check_master(shifted, spec)["errors"], ["sync"])
 
+    def test_combined_pcm_and_timestamp_drift(self):
+        from check_stack_media import check_master, create_project, encode, ffmpeg, make_takes
+
+        spec = json.loads((ROOT / "evals/fixtures/stack/media.json").read_text())
+        project = create_project(self.home, make_takes(self.home, spec), spec)
+        delayed = project / "delayed.mp4"
+        shifted = project / "shifted.mp4"
+        ffmpeg("-i", encode(project, spec), "-map", "0", "-c", "copy", "-c:a", "alac",
+               "-af", "adelay=30,atrim=duration=4", delayed)
+        ffmpeg("-i", delayed, "-itsoffset", "0.04", "-i", delayed, "-map", "0:v",
+               "-map", "1:a", "-map", "0:s", "-c", "copy", shifted)
+        self.assertEqual(check_master(delayed, spec)["errors"], [])
+        self.assertEqual(check_master(shifted, spec)["errors"], ["sync"])
+
     def test_simulated_stream_metadata_is_not_enough(self):
         self.assertTrue((ROOT / "scripts/check_stack_media.py").exists())
         from check_stack_media import check_master
