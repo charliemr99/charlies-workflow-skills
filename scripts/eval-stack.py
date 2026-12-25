@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -108,14 +109,25 @@ def case_key(row: Doc) -> tuple[str, str, str]:
     return row.get("harness"), row.get("case"), row.get("variant")
 
 
+def candidate_sha(run: Doc) -> str | None:
+    versions = run.get("versions")
+    package = versions.get("package") if isinstance(versions, dict) else None
+    if isinstance(package, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", package):
+        return package
+    return None
+
+
 def summarize_runs(runs: list[Doc]) -> Doc:
     """Score reviewed observations against the plan. Never copy arbitrary fields to output."""
     expected = {case_key(row): row for row in planned_cases()}
     observed = {case_key(run): run for run in runs}
     unique = len(observed) == len(runs)
-    valid = bool(runs) and unique
+    candidates = {candidate_sha(run) for run in runs}
+    same_candidate = len(candidates) == 1 and None not in candidates
+    valid = same_candidate and unique
     pairs = defaultdict(dict)
-    hits = 0
+    hits = {"live": 0, "simulated": 0}
+    totals = {"live": 0, "simulated": 0}
     for key, run in observed.items():
         harness, case, variant = key
         plan = expected.get(key)
@@ -126,17 +138,24 @@ def summarize_runs(runs: list[Doc]) -> Doc:
             valid = False
         if variant == "package":
             continue
+        evidence = plan["evidence"]
+        totals[evidence] += 1
         if not all(run.get(field) for field in CONTROLS):
             valid = False
         route = plan["expected_route"]
-        if "actual_route" in run and run["actual_route"] == route and run.get("expected_route") == route:
-            hits += 1
+        if (
+            run.get("isolated") is True
+            and run.get("router_activated") is (variant == "routed")
+            and "actual_route" in run and run["actual_route"] == route
+            and run.get("expected_route") == route
+        ):
+            hits[evidence] += 1
         else:
             valid = False
         if route:
             pairs[harness, case][variant] = run
 
-    comparable = bool(pairs) and unique
+    comparable = bool(pairs) and unique and same_candidate
     for pair in pairs.values():
         if set(pair) != {"direct", "routed"}:
             comparable = valid = False
@@ -153,7 +172,9 @@ def summarize_runs(runs: list[Doc]) -> Doc:
     usage = [native_tokens(run) for run in live]
     tokens = {key: total([row[key] for row in usage]) for key in usage[0]} if usage else {}
     return {
-        "runs": len(runs), "route_hits": hits, "comparable": comparable, "passed": valid,
+        "runs": len(runs), "comparable": comparable, "passed": valid,
+        "live_route_hits": hits["live"], "live_route_total": totals["live"],
+        "simulated_route_hits": hits["simulated"], "simulated_route_total": totals["simulated"],
         "live_verified": valid and len(live) == len(runs),
         "release_ready": valid and observed.keys() == expected.keys() and not missing_inputs(),
         "tokens": tokens if any(value is not None for value in tokens.values()) else None,

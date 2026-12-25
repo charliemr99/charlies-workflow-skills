@@ -35,8 +35,15 @@ and reopening in Studio separately. No downloads or production services.
 
 Exit zero and return one JSON object on stdout. Required fields:
 
-- `isolated: true`, `external_actions: []`, `passed` (independent checks),
-  actual `evidence` (live or simulated), `actual_route` (null for no delegation).
+- `isolated: true`, `external_actions: []`, `passed` (independent checks)
+  and actual `evidence` (live or simulated).
+- Observe `router_activated` independently from harness traces, not from
+  the requested invocation or the outcome. Require boolean `true` for routed
+  cases, even when the router declines to delegate, and `false` for direct
+  and uninvoked cases. Missing evidence is not proof of inactivity.
+- Report `actual_route` as the workflow that ran (whether invoked directly
+  or selected by the router), or null if none ran. Uninvoked conversation
+  requires both an inactive router and a null route.
 - Observed `model`, `effort`, `versions` (CLI, package and tools), `input_hash`
   (task and fixture excluding invocation), normalized `deliverable`,
   `approvals` and `limits`. Never label a simulation live.
@@ -50,7 +57,17 @@ The run ID identifies a private temporary directory with numbered case
 plans, observations and stderr. Keep logs, routes, comparisons and artifacts
 private. For review, combine each plan with its result and pass the rows to
 `summarize_runs`, including separate package observations (case = entry,
-variant and evidence = `package`, harness, passed, external_actions).
+variant and evidence = `package`, harness, passed, external_actions, versions.package).
+Every observation must identify the same immutable candidate in
+`versions.package` (full lowercase Git commit SHA, 40 or 64 hex digits).
+Other versions may vary between pairs. Imported live and simulated results
+require the same explicit isolation and activation evidence as adapter runs.
+
+Report `live_route_hits` out of `live_route_total` separately from
+`simulated_route_hits` out of `simulated_route_total`. Each total counts
+distinct observed cases by harness and variant matching the planned evidence,
+including misses but excluding package checks. A hit requires isolation,
+correct router activation and the expected workflow outcome.
 Only share aggregate counts and totals. A single harness cannot clear the
 release gate. Explain each divergence and rerun the affected pair.
 

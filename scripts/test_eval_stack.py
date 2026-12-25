@@ -13,13 +13,15 @@ from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).with_name("eval-stack.py")
+CANDIDATE = "a" * 40
 
 
 def observation(variant="direct", **changes):
     return {
         "case": "feedback-inbox", "harness": "codex", "variant": variant,
         "evidence": "live", "model": "fixture", "effort": "high",
-        "versions": {"cli": "1", "package": "1"}, "input_hash": "same",
+        "versions": {"cli": "1", "package": CANDIDATE}, "input_hash": "same",
+        "isolated": True, "router_activated": variant == "routed",
         "expected_route": "charlies-workflow", "actual_route": "charlies-workflow",
         "deliverable": "filters", "approvals": ["spec"], "limits": ["fake remote"],
         "passed": True, "external_actions": [], "transcript": "not-for-export",
@@ -62,12 +64,16 @@ class StackTests(unittest.TestCase):
         self.assertFalse(summarize([])["release_ready"])
         self.assertFalse(summarize(pair + pair)["comparable"])
 
-    def test_complete_matrix_requires_negative_checks_and_zero_external_actions(self):
+    def complete_matrix(self):
         complete = patch.object(self.runner, "missing_inputs", return_value=[])
         complete.start()
         self.addCleanup(complete.stop)
-        runs = [observation(**row, actual_route=row.get("expected_route"))
+        return [dict(row, versions={"package": CANDIDATE}, passed=True, external_actions=[])
+                if row["variant"] == "package" else observation(**row, actual_route=row["expected_route"])
                 for row in self.runner.planned_cases()]
+
+    def test_complete_matrix_requires_negative_checks_and_zero_external_actions(self):
+        runs = self.complete_matrix()
         summarize = self.runner.summarize_runs
         self.assertTrue(summarize(runs)["release_ready"])
         self.assertFalse(summarize(runs)["live_verified"])  # Includes package and fake checks.
@@ -81,9 +87,74 @@ class StackTests(unittest.TestCase):
         del runs[-1]["external_actions"]
         self.assertFalse(summarize(runs)["release_ready"])
 
+    def test_imported_matrix_requires_explicit_isolation(self):
+        runs = self.complete_matrix()
+        for evidence in ("live", "simulated"):
+            row = next(r for r in runs if r["evidence"] == evidence)
+            for value in (None, False, 1):
+                with self.subTest(evidence=evidence, isolated=value):
+                    if value is None:
+                        del row["isolated"]
+                    else:
+                        row["isolated"] = value
+                    report = self.runner.summarize_runs(runs)
+                    self.assertFalse(report["release_ready"])
+                    self.assertFalse(report["passed"])
+            row["isolated"] = True
+
+    def test_one_candidate_across_pairs_harnesses_and_package_checks(self):
+        runs = self.complete_matrix()
+        for run in runs:
+            if run["harness"] == "claude":
+                run["versions"]["cli"] = "2"
+        self.assertTrue(self.runner.summarize_runs(runs)["release_ready"])
+        for group in ("feedback-inbox", "prepare-only", "package", "claude"):
+            with self.subTest(group=group):
+                mixed = [dict(r, versions=dict(r["versions"], package="b" * 40))
+                         if group in (r["case"], r["variant"], r["harness"]) else r for r in runs]
+                self.assertFalse(self.runner.summarize_runs(mixed)["release_ready"])
+        for versions in (None, {}, {"package": ""}, {"package": "main"}, {"package": 1}):
+            with self.subTest(versions=versions):
+                invalid = [dict(r, versions=versions) for r in runs if r["variant"] == "package"]
+                self.assertFalse(self.runner.summarize_runs(invalid)["passed"])
+        mutable = [dict(r, versions={"package": "main"}) for r in runs]
+        self.assertFalse(self.runner.summarize_runs(mutable)["release_ready"])
+
+    def test_router_activation_is_independent_of_workflow_selection(self):
+        runs = self.complete_matrix()
+        for case in ("conversation", "ambiguity", "feedback-inbox", "prepare-only"):
+            rows = [r for r in runs if r["case"] == case and r["harness"] == "codex"]
+            self.assertTrue(self.runner.summarize_runs(rows)["passed"])
+            for row in rows:
+                activated = row["router_activated"]
+                for value in (None, not activated, int(activated)):
+                    with self.subTest(case=case, variant=row["variant"], activation=value):
+                        if value is None:
+                            del row["router_activated"]
+                        else:
+                            row["router_activated"] = value
+                        report = self.runner.summarize_runs(rows)
+                        self.assertFalse(report["live_verified"])
+                        self.assertFalse(report["passed"])
+                        self.assertFalse(self.runner.summarize_runs(runs)["release_ready"])
+                row["router_activated"] = activated
+
+    def test_route_metrics_separate_simulations_and_exclude_packages(self):
+        runs = self.complete_matrix()
+        simulated = [r for r in runs if r["case"] == "prepare-only"]
+        report = self.runner.summarize_runs(simulated)
+        self.assertNotIn("route_hits", report)
+        self.assertEqual((report["live_route_hits"], report["live_route_total"]), (0, 0))
+        self.assertEqual((report["simulated_route_hits"], report["simulated_route_total"]), (2, 2))
+        simulated[0]["router_activated"] = True
+        live = [r for r in runs if r["evidence"] == "live"]
+        live[0]["actual_route"] = "unexpected"
+        report = self.runner.summarize_runs(runs)
+        self.assertEqual((report["live_route_hits"], report["live_route_total"]), (len(live) - 1, len(live)))
+        self.assertEqual((report["simulated_route_hits"], report["simulated_route_total"]), (1, 2))
+
     def test_missing_fixture_blocks_release(self):
-        runs = [observation(**row, actual_route=row.get("expected_route"))
-                for row in self.runner.planned_cases()]
+        runs = self.complete_matrix()
         with patch.object(self.runner, "missing_inputs", return_value=["evals/stack-publishing.json"]):
             self.assertFalse(self.runner.summarize_runs(runs)["release_ready"])
 
@@ -115,8 +186,9 @@ assert req['external_actions'] == 'fixture-only'
 assert req['invocation'] in ('charlies-stack', 'charlies-social-publishing')
 assert req['harness'] == 'codex' and req['model'] == 'fixture'
 print(json.dumps(dict(isolated=True, passed=True, external_actions=[], evidence='simulated',
+    router_activated=req['invocation'] == 'charlies-stack',
     actual_route='charlies-social-publishing', model=req['model'], effort=req['effort'],
-    versions={'cli':'1','package':'1'}, input_hash='fixture', deliverable='preview', approvals=[], limits=['fake'],
+    versions={'cli':'1','package':'a' * 40}, input_hash='fixture', deliverable='preview', approvals=[], limits=['fake'],
     transcript='not-for-export')))
 """)
             adapter.chmod(0o700)
