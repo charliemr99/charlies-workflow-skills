@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -317,8 +318,12 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
             index.write_text(json.dumps({"entries": pinned}, sort_keys=True) + "\n", encoding="utf-8")
         _add_package_documents(staged)
         adapt_explicit_skill(staged, harness, entry["activation"]["implicit"])
-        units[name] = {"source_digest": tree_digest(source), "installed_digest": tree_digest(staged),
-                       **extra}
+        metadata = {key: value for key, value in entry.items() if key != "source_digest"}
+        units[name] = {
+            "source_digest": tree_digest(source), "installed_digest": tree_digest(staged),
+            "catalog_digest": hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest(),
+            **extra,
+        }
     return units
 
 

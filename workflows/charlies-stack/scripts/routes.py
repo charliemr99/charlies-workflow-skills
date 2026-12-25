@@ -22,6 +22,12 @@ STATE = TARGET / ".charlies-workflow-skills"
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 INVALID = (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RuntimeError)
+CHECK_INPUTS = {
+    "tests": {"head", "spec", "plan"},
+    "review": {"head", "spec", "plan"},
+    "qa": {"master", "format", "file", "language"},
+    "publish": {"master", "format", "file", "language", "account", "copy", "time"},
+}
 
 
 def result(status: str, reason: str, workflow=None, missing=(), install_hint="") -> Doc:
@@ -84,7 +90,10 @@ def verify(name: str, entries: Doc, records: Doc, receipt: Doc, caps: Doc) -> Do
         if (unit == name or resolved is not None) and resolved != str(path):
             return result("blocked", "Harness resolution is unknown or shadowed.", missing=[unit])
         record = records[unit]
-        if (entry["source"] != record["source"]
+        metadata = {key: value for key, value in entry.items() if key != "source_digest"}
+        catalog_digest = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
+        if (record.get("catalog_digest") != catalog_digest
+                or entry["source"] != record["source"]
                 or entry["source_digest"] != record["source_digest"]
                 or entry["dependencies"]["bundled"] != record["bundled"]
                 or entry["dependencies"]["external_required"] != record["external_required"]):
@@ -179,8 +188,10 @@ def eligible(index: Doc, receipt: Doc, intent: Doc, capabilities: Doc) -> Doc:
         if (receipt["schema_version"] != 2 or receipt["package"] != "charlies-workflow-skills"
                 or not receipt["package_version"] or receipt["target_dir"] != str(TARGET)
                 or harness not in ("codex", "claude", "cursor") or receipt["harness"] != harness
-                or len(records) != len(receipt["skills"]) or receipt.get("uninstall_status")):
+                or receipt.get("uninstall_status")):
             return result("blocked", "Wrong destination, adapter or inactive receipt.")
+        if len(records) != len(receipt["skills"]) or list(records) != receipt["resolved_skills"]:
+            return result("blocked", "Receipt inventory is inconsistent; check with doctor.")
         failure = verify(STACK, entries, records, receipt, capabilities)
         if failure:
             return failure
@@ -250,8 +261,6 @@ def resume(intent: Doc, run: Doc, old: Doc) -> Doc | None:
         if intent.get("advance"):
             return result("blocked", "No saved handoff to advance.")
         return None
-    if old["external"] == "uncertain":
-        return result("blocked", "Verify the remote result before any retry.")
     if old["scope"] != run["scope"] or old["goal"] != run.get("goal", old["goal"]):
         return result("clarify", "Should a new run be authorized for the changed scope?")
     intent["exclude"] = sorted(set(old["exclude"] + intent.get("exclude", [])))
@@ -265,6 +274,21 @@ def resume(intent: Doc, run: Doc, old: Doc) -> Doc | None:
             return result("clarify", "Start a new run instead of changing the saved route?")
         intent.update(workflow=old["owner"], deliverable=old["deliverable"], next=old["next"])
     return None
+
+
+def retain_checks(checks: Doc, inputs: set[str], changed: set[str]) -> Doc:
+    retained = {}
+    for key, check in checks.items():
+        extra = check.get("depends_on", []) if isinstance(check, dict) else []
+        if not isinstance(extra, list) or not all(isinstance(name, str) and name for name in extra):
+            raise ValueError("invalid check dependencies")
+        dependencies = CHECK_INPUTS.get(key, set()) | set(extra)
+        if key in inputs:
+            dependencies.add(key)
+        # Unscoped legacy records cannot be reused across input changes.
+        if not changed or (dependencies and dependencies.isdisjoint(changed)):
+            retained[key] = check
+    return retained
 
 
 def checkpoint(path: Path, old: Doc, run: Doc, intent: Doc, decision: Doc) -> Doc:
@@ -281,11 +305,6 @@ def checkpoint(path: Path, old: Doc, run: Doc, intent: Doc, decision: Doc) -> Do
         return result("blocked", "Identify the reviewed master before publication preparation.",
                       missing=["master"])
     decisions = {**old.get("decisions", {}), **run.get("decisions", {})}
-    changed = old and (
-        artifacts != old["artifacts"]
-        or any(decisions[key] != value for key, value in old["decisions"].items())
-        or (owner == old["owner"] and decision["version"] != old["version"])
-    )
     state = {
         "owner": owner, "version": decision["version"], "reason": decision["reason"],
         "goal": old["goal"] if old else run["goal"], "scope": run["scope"],
@@ -294,12 +313,20 @@ def checkpoint(path: Path, old: Doc, run: Doc, intent: Doc, decision: Doc) -> Do
         "pending": run.get("pending", old.get("pending", [])), "artifacts": artifacts,
         "external": run.get("external", old.get("external", "none")),
     }
+    inputs, changed = set(), set()
+    if old:
+        for field in ("artifacts", "decisions"):
+            before, after = old[field], state[field]
+            keys = before.keys() | after.keys()
+            inputs.update(keys)
+            changed.update(key for key in keys
+                           if key not in before or key not in after or before[key] != after[key])
+    upgraded = old and owner == old["owner"] and decision["version"] != old["version"]
     for field in ("approvals", "evidence"):
-        state[field] = {} if changed else run.get(field, old.get(field, {}))
+        checks = run.get(field, old.get(field, {}))
+        state[field] = {} if upgraded else retain_checks(checks, inputs, changed)
     save(path, state)
     decision["handoff"] = str(path)
-    if state["external"] == "uncertain":
-        return result("blocked", "Verify the remote result before any retry.")
     return decision
 
 
@@ -308,21 +335,30 @@ def route(request: Doc) -> Doc:
         intent = dict(request["intent"])
         if intent.get("invocation") != STACK:
             return result("inactive", "No explicit Stack invocation.")
+        run = request.get("run")
+        if run is not None:
+            path = handoff_path(run)
+            old = json.loads(path.read_text()) if path.exists() else {}
+            # An outcome report must survive even when the installation cannot be verified.
+            if run.get("external") == "uncertain":
+                old = {**old, "external": "uncertain"}
+                save(path, old)
+            if old and old["external"] == "uncertain":
+                if run.get("external") != "reconciled":
+                    return result("blocked", "Verify the remote result and explicitly reconcile before retry.")
+                if old == {"external": "uncertain"}:  # No prior delegation to resume.
+                    old = {}
+            failure = resume(intent, run, old)
+            if failure:
+                return failure
+        elif intent.get("advance"):
+            return result("blocked", "A handoff requires a saved run.")
         catalog = TARGET / STACK / "references/catalog.json"
         receipt = STATE / "receipt.json"
         if any(p.resolve(strict=True) != p for p in (catalog, receipt)):
             return result("blocked", "Linked catalog or receipt.")
         index = json.loads(catalog.read_text())
         proof = json.loads(receipt.read_text())
-        run = request.get("run")
-        if run is not None:
-            path = handoff_path(run)
-            old = json.loads(path.read_text()) if path.exists() else {}
-            failure = resume(intent, run, old)
-            if failure:
-                return failure
-        elif intent.get("advance"):
-            return result("blocked", "A handoff requires a saved run.")
         decision = eligible(index, proof, intent, request["capabilities"])
         if run is not None and decision["status"] == "route":
             return checkpoint(path, old, run, intent, decision)

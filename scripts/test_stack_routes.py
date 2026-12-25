@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Synthetic inventory and interpreted intents only. No model or harness execution."""
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -30,6 +33,12 @@ def write(path, value):
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
+def catalog_digest(entry):
+    metadata = entry.copy()
+    metadata.pop("source_digest", None)
+    return hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
+
+
 class StackRoutes(unittest.TestCase):
     def setUp(self):
         self.assertTrue((SOURCE / "scripts/routes.py").is_file(),
@@ -50,7 +59,7 @@ class StackRoutes(unittest.TestCase):
         self.receipt = {
             "schema_version": 2, "package": "charlies-workflow-skills",
             "package_version": "1.1.0", "target_dir": str(self.target),
-            "harness": "codex", "skills": [],
+            "harness": "codex", "skills": [], "resolved_skills": [],
         }
         self.caps = {"harness": "codex", "resolved": {}, "available": ["delegation"]}
         self.entries = {}
@@ -80,8 +89,10 @@ class StackRoutes(unittest.TestCase):
             write(self.catalog, {"entries": self.entries})
         self.caps["resolved"][name] = str(path)
         digest = INSTALLER.tree_digest(path)
+        self.receipt["resolved_skills"].append(name)
         self.receipt["skills"].append({
             "name": name, "installed_digest": digest, "source_digest": "c" * 64,
+            "catalog_digest": catalog_digest(self.entries[name]),
             "source": self.entries[name]["source"], **self.entries[name]["dependencies"],
             "action": "created", "backup_digest": None, "backup_path": None,
         })
@@ -90,6 +101,7 @@ class StackRoutes(unittest.TestCase):
     def refresh(self, name):
         record = next(item for item in self.receipt["skills"] if item["name"] == name)
         record["installed_digest"] = INSTALLER.tree_digest(self.target / name)
+        record["catalog_digest"] = catalog_digest(self.entries[name])
         write(self.proof, self.receipt)
 
     def ask(self, deliverable="feature", run=None, **intent):
@@ -154,6 +166,7 @@ class StackRoutes(unittest.TestCase):
         self.install(CONTENT)
         self.assertEqual(self.ask("video")["status"], "route")
         self.receipt["skills"].pop()
+        self.receipt["resolved_skills"].pop()
         write(self.proof, self.receipt)
         self.assertEqual(self.ask("video")["status"], "blocked")  # manual copy
         shutil.rmtree(self.target / CONTENT)
@@ -162,13 +175,14 @@ class StackRoutes(unittest.TestCase):
         self.assertEqual(self.ask()["status"], "route")
         shutil.rmtree(self.stack)
         self.receipt["skills"].pop(0)
+        self.receipt["resolved_skills"].pop(0)
         write(self.proof, self.receipt)
         self.assertEqual(self.ask(invocation=DEV)["status"], "inactive")
         self.assertIn("explicit", (self.target / DEV / "SKILL.md").read_text())
         self.install(STACK)
         self.assertEqual(self.ask()["status"], "route")
 
-    def test_installed_router_and_engineering(self):
+    def install_engineering_and_stack(self):
         shutil.rmtree(self.stack)
         self.proof.unlink()
         subprocess.run(
@@ -180,6 +194,12 @@ class StackRoutes(unittest.TestCase):
         self.assertTrue(self.catalog.is_file())
         self.caps["resolved"][DEV] = str(self.target / DEV)
         self.assertEqual(self.ask()["status"], "route")
+
+    def test_installed_router_and_engineering(self):
+        self.install_engineering_and_stack()
+        entries = json.loads(self.catalog.read_text())["entries"]
+        for item in self.receipt["skills"]:
+            self.assertEqual(item.get("catalog_digest"), catalog_digest(entries[item["name"]]))
         record = next(item for item in self.receipt["skills"] if item["name"] == DEV)
         for key, bad in (("source_digest", "f" * 64), ("source", {"type": "other"}),
                          ("bundled", [])):
@@ -191,6 +211,46 @@ class StackRoutes(unittest.TestCase):
         write(self.proof, self.receipt)
         (self.target / "test-driven-development/testing-anti-patterns.md").unlink()
         self.assertEqual(self.ask()["status"], "blocked")
+
+    def update(self, workflow):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            code = INSTALLER.main(["update", "--target-dir", str(self.target), "--workflow", workflow])
+        self.assertEqual(code, 0, output.getvalue())
+        self.receipt = json.loads(self.proof.read_text())
+
+    def test_manifest_only_workflow_update_requires_matching_stack_catalog(self):
+        self.install_engineering_and_stack()
+        manifest = INSTALLER.load_manifest(ROOT)
+        entry = next(item for item in manifest["skills"] if item["name"] == DEV)
+        entry["capabilities"].append("sandbox")
+        with patch.object(INSTALLER, "load_manifest", return_value=manifest):
+            self.update(DEV)
+            self.assertEqual(self.ask()["status"], "blocked")
+            self.caps["available"].append("sandbox")
+            self.assertEqual(self.ask()["status"], "blocked")
+            self.update(STACK)
+        self.assertEqual(self.ask()["workflow"], DEV)
+        self.caps["available"].remove("sandbox")
+        self.assertEqual(self.ask()["missing"], ["sandbox"])
+
+    def test_unpinned_migrated_dependency_requires_explicit_update(self):
+        self.install_engineering_and_stack()
+        helper = next(item for item in self.receipt["skills"] if item["name"] == "test-driven-development")
+        helper.pop("catalog_digest", None)
+        write(self.proof, self.receipt)
+        blocked = self.ask()
+        self.assertEqual(blocked["status"], "blocked")
+        self.assertIn("update", blocked["reason"])
+        self.update(DEV)
+        self.assertEqual(self.ask()["workflow"], DEV)
+
+    def test_inventory_must_match_records_exactly(self):
+        self.install(DEV)
+        for inventory in ([STACK], [DEV, STACK], [STACK, DEV, DEV], [STACK, DEV, MODE]):
+            with self.subTest(inventory=inventory):
+                write(self.proof, {**self.receipt, "resolved_skills": inventory})
+                self.assertEqual(self.ask()["status"], "blocked")
 
     def test_malformed_capabilities_and_unverified_master_fail_closed(self):
         self.install(MODE)
@@ -232,6 +292,7 @@ class StackRoutes(unittest.TestCase):
         self.install(DEV)
         self.entries[DEV]["dependencies"]["bundled"] = ["support"]
         self.receipt["skills"][-1]["bundled"] = ["support"]
+        self.refresh(DEV)
         self.entries["support"] = {**self.entries[CONTENT], "name": "support", "kind": "helper"}
         write(self.catalog, {"entries": self.entries})
         self.assertEqual(self.ask()["status"], "blocked")
@@ -258,6 +319,7 @@ class StackRoutes(unittest.TestCase):
         self.entries[CONTENT]["routing"]["optional_capabilities"] = ["transcription"]
         self.entries[CONTENT]["dependencies"]["external_required"] = [{"name": "tool", "version": "1"}]
         self.receipt["skills"][-1].update(self.entries[CONTENT]["dependencies"])
+        self.refresh(CONTENT)
         write(self.catalog, {"entries": self.entries})
         self.refresh(STACK)
         resource = self.proof.parent / "resources" / key
@@ -309,6 +371,86 @@ class StackRoutes(unittest.TestCase):
         self.assertFalse(state["approvals"])
         self.assertEqual(state["decisions"], run["decisions"])
         self.assertEqual(self.ask("video", run={**resume, "scope": "deploy"})["status"], "clarify")
+
+    def test_scoped_checks_follow_artifacts_and_decisions(self):
+        self.install(DEV)
+        self.install(CONTENT)
+        run = {"id": "demo", "project": str(self.project), "goal": "Fix and demonstrate",
+               "scope": "local", "artifacts": {"head": "a" * 40},
+               "decisions": {"format": "vertical", "account": "demo"},
+               "evidence": {"tests": "passed"}, "approvals": {"review": True, "format": True}}
+        path = Path(self.ask(next="video", run=run)["handoff"])
+        resume = {key: run[key] for key in ("id", "project", "scope", "artifacts")}
+        resume["artifacts"]["master"] = "b" * 64
+        self.assertEqual(self.ask("video", advance=True, run=resume)["workflow"], CONTENT)
+        state = json.loads(path.read_text())
+        self.assertEqual(state["evidence"], run["evidence"])
+        self.assertEqual(state["approvals"], run["approvals"])
+
+        checks = {"evidence": {"tests": "passed", "qa": True},
+                  "approvals": {"review": True, "format": True, "publish": True}}
+        for field, key, value, evidence, approvals in (
+            ("decisions", "account", "other", {"tests", "qa"}, {"review", "format"}),
+            ("artifacts", "master", "c" * 64, {"tests"}, {"review", "format"}),
+            ("artifacts", "head", "d" * 40, {"qa"}, {"publish", "format"}),
+            ("decisions", "format", "square", {"tests"}, {"review"}),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(self.ask("video", run={**resume, **checks})["status"], "route")
+                resume.setdefault(field, {})[key] = value
+                self.assertEqual(self.ask("video", run=resume)["status"], "route")
+                state = json.loads(path.read_text())
+                self.assertEqual(set(state["evidence"]), evidence)
+                self.assertEqual(set(state["approvals"]), approvals)
+
+    def test_custom_check_dependencies_and_removed_artifacts(self):
+        self.install(DEV)
+        run = {"id": "checks", "project": str(self.project), "goal": "Build",
+               "scope": "local", "artifacts": {"head": "a" * 40, "report": "v1"},
+               "decisions": {"platform": "web"},
+               "evidence": {"build": {"depends_on": ["head", "platform"]}, "unknown": True},
+               "approvals": {"report": True, "review": {"depends_on": ["platform"]}}}
+        path = Path(self.ask(run=run)["handoff"])
+        del run["artifacts"]["report"]
+        self.assertEqual(self.ask(run=run)["status"], "route")
+        state = json.loads(path.read_text())
+        self.assertEqual(set(state["evidence"]), {"build"})
+        self.assertEqual(set(state["approvals"]), {"review"})
+        run["decisions"]["platform"] = "mobile"
+        self.assertEqual(self.ask(run=run)["status"], "route")
+        state = json.loads(path.read_text())
+        self.assertFalse(state["evidence"])
+        self.assertFalse(state["approvals"])
+
+    def test_uncertain_outcome_survives_failed_verification_until_reconciled(self):
+        self.install(MODE)
+        run = {"id": "remote", "project": str(self.project), "scope": "remote",
+               "goal": "Verify", "artifacts": {"head": "a" * 40}}
+        path = Path(self.ask(workflow=MODE, run=run)["handoff"])
+        prior = json.loads(path.read_text())
+        self.caps["available"] = []
+        report = {**run, "external": "uncertain", "artifacts": {}}
+        self.assertEqual(self.ask(run=report)["status"], "blocked")
+        self.assertEqual(json.loads(path.read_text()), {**prior, "external": "uncertain"})
+        self.assertEqual(self.ask(run={**run, "external": "reconciled"})["status"], "blocked")
+        self.caps["available"] = ["delegation"]
+        self.assertEqual(self.ask(run=run)["status"], "blocked")
+        self.assertEqual(self.ask(run={**run, "external": "none"})["status"], "blocked")
+        self.assertEqual(self.ask(run={**run, "external": "reconciled"})["workflow"], MODE)
+        self.assertEqual(self.ask(run=run)["workflow"], MODE)
+        del prior["external"]
+        write(path, prior)
+        self.assertEqual(self.ask(run=run)["status"], "blocked")
+
+    def test_first_uncertain_report_precedes_inventory_read(self):
+        self.install(DEV)
+        run = {"id": "first", "project": str(self.project), "scope": "remote",
+               "goal": "Verify", "artifacts": {}}
+        self.proof.unlink()
+        self.assertEqual(self.ask(run={**run, "external": "uncertain"})["status"], "blocked")
+        write(self.proof, self.receipt)
+        self.assertEqual(self.ask(run=run)["status"], "blocked")
+        self.assertEqual(self.ask(run={**run, "external": "reconciled"})["workflow"], DEV)
 
     def test_ignored_output_and_master_invalidation(self):
         self.install(CONTENT)

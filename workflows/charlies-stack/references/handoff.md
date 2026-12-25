@@ -64,15 +64,23 @@ expiry. Validate them with the owner's gates every time. Never treat a saved
 boolean or prior QA alone as permission. A changed scope needs a new approved
 run. Reuse only reviewed, still applicable decisions.
 
-Saved exclusions remain in force across owners. Superseding a decision or
-changing the active owner's version clears prior evidence and approvals.
+Saved exclusions remain in force across owners. Changing the active owner's
+version clears prior evidence and approvals.
 Refresh `artifacts` from actual files and repository state every time, including
 `head` (exact Git HEAD), `master` (SHA-256 of the final file) and other relevant
-version or digest keys. A changed map invalidates evidence and approvals;
-checkpoint the change first, then record fresh checks. Invalidate tests and
-review after code changes, QA and publication approval after master changes.
-Revalidate any change in account, file, language, copy or time, even if the
-master is unchanged. Do not carry stale approvals across a transition.
+version or digest keys. Adding, removing or changing an input invalidates
+dependent evidence and approvals, even if resubmitted in the same request.
+Checkpoint the change first, then record fresh checks.
+
+- `tests` and `review` depend on `head`, `spec` and `plan`. Adding a demo master
+  does not invalidate engineering checks for the same HEAD.
+- `qa` and `publish` depend on `master`, `format`, `file` and `language`.
+  Publication also depends on `account`, `copy` and `time`.
+- Each record also depends on any artifact or decision with its own key.
+  For other dependencies include input names in the record, for example
+  `"build": {"depends_on": ["head", "platform"], "result": "passed"}`.
+  These extend, never replace, the standard checks. Records without any
+  known dependencies expire on any input change.
 
 Reserve `next` for a separately requested output. Finish and checkpoint the
 first phase before passing `advance: true` with that deliverable as the new
@@ -81,9 +89,12 @@ test evidence and design choices into video. For video to publish, verify the
 master and QA (a saved publishing route requires the lowercase master SHA-256
 in `artifacts.master`), then show exact account, file, language, copy and scheduled
 time and await explicit confirmation in the publishing workflow. Never send
-from Stack. Record `external: "uncertain"` for an unknown outcome. Stop and
-reconcile remotely through the authorized owner before any retry; the run
-stays blocked. A completed handoff cannot route back.
+from Stack. Report `run.external: "uncertain"` immediately for an unknown
+outcome. This blocks the run before installation or capability checks and
+preserves the last verified handoff. Reconcile remotely through the authorized
+owner before any retry. Only then supply `run.external: "reconciled"` on the
+same run. The block remains until that request passes verification and
+checkpoints successfully. A completed handoff cannot route back.
 
 ## Installation boundary
 
@@ -96,8 +107,16 @@ time. All routing fields are string arrays except `maturity` (string):
 `optional_capabilities`. Required capabilities and harnesses are on the entry.
 The script reads the generated catalog, never the source manifest.
 
-Use the same target's v2 receipt with v1 skill records. Per-skill
-`package_version` overrides the receipt version. For private resources the
+Use the same target's v2 receipt. The ordered names in `skills` must match
+`resolved_skills` exactly, without duplicates. Each staged unit's
+`catalog_digest` is the SHA-256 hex digest of UTF-8 `json.dumps(entry,
+sort_keys=True)` with default separators and the top-level `source_digest`
+removed. Stack, the owner and all their bundled dependencies must match the
+installed catalog. Migrated records without this pin remain manageable but
+require an explicit update before delegation. Update Stack and the affected
+workflows together from the same release, including shared consumers.
+
+Per-skill `package_version` overrides the receipt version. For private resources the
 receipt's `resources` maps each canonical package key to an absolute installed
 `path` and `installed_digest`. A missing proof blocks the route. The installer
 and local receipt are trusted; hashes detect drift, not a forged installation.
