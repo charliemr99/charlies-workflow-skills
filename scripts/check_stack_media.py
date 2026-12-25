@@ -258,7 +258,15 @@ def timeline_in_sync(path: Path, spec: Doc, sample_rate: int, pcm: bytes) -> boo
         dest = max(0, offset)
         aligned[dest:dest + len(chunk)] = chunk
         start = end
-    return abs(start - len(samples)) <= 1 and in_sync(aligned, spec)
+    # The calibration pulses begin on known frames. Compare with those frames'
+    # actual PTS so opposing track offsets cannot each consume the tolerance.
+    marks = []
+    for mark in spec["audio_marks"]:
+        index = round(mark * spec["fps"])
+        if not 0 <= index < len(video):
+            return False
+        marks.append(pts(video[index]) - origin + (mark - index / spec["fps"]))
+    return abs(start - len(samples)) <= 1 and in_sync(aligned, dict(spec, audio_marks=marks))
 
 
 def in_sync(samples: array, spec: Doc) -> bool:

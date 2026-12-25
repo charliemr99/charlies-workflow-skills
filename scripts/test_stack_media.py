@@ -147,6 +147,20 @@ class EncodedMediaTests(IsolatedTestCase):
         self.assertEqual(check_master(delayed, spec)["errors"], [])
         self.assertEqual(check_master(shifted, spec)["errors"], ["sync"])
 
+    def test_audio_relative_to_actual_video_mark(self):
+        from check_stack_media import RATE, timeline_in_sync, ffmpeg
+
+        spec = json.loads((ROOT / "evals/fixtures/stack/media.json").read_text())
+        audio = ffmpeg("-f", "lavfi", "-i",
+                       "sine=f=880:r=48000:d=0.20,adelay=250,apad=whole_dur=2,aloop=loop=1:size=96000",
+                       "-ar", str(RATE), "-f", "s16le", "-")
+        video = [{"media_type": "video", "pts_time": i / spec["fps"] - (0.04 if i else 0)}
+                 for i in range(4 * spec["fps"])]
+        frame = {"media_type": "audio", "pts_time": 0.03, "nb_samples": len(audio) // 2}
+        with patch("check_stack_media.subprocess.check_output",
+                   return_value=json.dumps({"frames": video + [frame]})):
+            self.assertFalse(timeline_in_sync(Path("fixture"), spec, RATE, audio))
+
     def test_simulated_stream_metadata_is_not_enough(self):
         self.assertTrue((ROOT / "scripts/check_stack_media.py").exists())
         from check_stack_media import check_master
