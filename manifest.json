@@ -9,6 +9,7 @@
   "skills": [
     {
       "name": "charlies-workflow",
+      "package_only": ["cursor"],
       "kind": "workflow",
       "package_path": "skills/charlies-workflow",
       "harnesses": ["codex", "claude", "cursor"],
@@ -348,6 +349,7 @@
     },
     {
       "name": "charlies-stack",
+      "package_only": ["cursor"],
       "category": "workflow",
       "kind": "workflow",
       "package_path": "workflows/charlies-stack",
@@ -406,6 +408,7 @@
     },
     {
       "name": "charlies-content-workflow",
+      "package_only": ["cursor"],
       "kind": "workflow",
       "package_path": "workflows/charlies-content-workflow",
       "harnesses": [
@@ -601,6 +604,7 @@
     },
     {
       "name": "tatirous-content-workflow",
+      "package_only": ["claude","cursor"],
       "kind": "workflow",
       "package_path": "workflows/tatirous-content-workflow",
       "harnesses": [

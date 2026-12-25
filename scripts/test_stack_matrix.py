@@ -177,6 +177,13 @@ class StackMatrix(unittest.TestCase):
                     self.assertEqual(trees(target), {})
 
     def test_package_only_warnings(self):
+        matrix = json.loads((ROOT / "evals/stack-harness.json").read_text())["matrix"]
+        workflows = {e["name"]: e for e in load_manifest(ROOT)["skills"] if e["kind"] == "workflow"}
+        for harness, coverage in matrix.items():
+            self.assertEqual(set(workflows), set(coverage))
+            for name, entry in workflows.items():
+                self.assertEqual(harness in entry["harnesses"], coverage[name] != "excluded")
+                self.assertEqual(harness in entry.get("package_only", []), coverage[name] == "package")
         for harness, selectors, expected in (
             ("claude", ["--profile", "full"], {TATIROU}),
             ("cursor", ["--profile", "full"], {STACK, DEV, CONTENT, TATIROU}),
