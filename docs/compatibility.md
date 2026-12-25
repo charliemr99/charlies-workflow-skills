@@ -17,6 +17,27 @@ Codex adapter unless `--harness claude` or `--harness cursor` is supplied.
 Legacy Codex locations remain available through an explicit custom target, but
 the package defaults to the current shared `.agents/skills` root.
 
+## Stack Release Targets
+
+These are **required checks, not results**. Stack is pending integration and
+live verification. No current direct/routed comparison is claimed.
+
+| Entry | Codex | Claude Code | Cursor |
+| --- | --- | --- | --- |
+| Stack | Live routing and inactivity | Live routing and inactivity | Package |
+| Engineering | Live pair | Live pair | Package |
+| Content | Live pair | Live pair | Package |
+| Tatirou | Edit, reopen and verify | Package | Package |
+| Mode | Opt-in coexistence and resume | Excluded | Excluded |
+| Publishing | Simulated confirmation only | Excluded | Excluded |
+
+Package means installation and contract checks only, not discovery or execution.
+Treat package-only combinations as experimental and keep them out of default
+profiles. Check registration separately in a clean project using the prefix
+above and the catalog name. A failed explicit-only policy excludes that
+entry on that harness and blocks any required combination. Do not silently
+switch harnesses or workflows.
+
 ## Catalog and Paths
 
 Manifest v2 keeps public workflows and helpers in `skills[]`. Each
@@ -30,11 +51,10 @@ v2 installer selects the original 13 skills, not every new catalog entry.
 
 `required_resources` names files inside a unit. In contrast, `resources`
 identifies private paths under `packages/`, never public skills or bundled
-dependencies. The current 13 units need no private packages or required
+dependencies. The historical 13 units need no private packages or required
 external installations. `dependencies.external_required` records name/version
-pairs; optional dependencies remain separate. The current installer rejects
-selections that require private deployment or external version verification
-before writing. It does not download dependencies.
+pairs; optional dependencies remain separate. Unresolved requirements
+block installation. The installer does not download dependencies.
 
 Default validation checks both public source trees. Use
 `scripts/validate.sh --skills-dir <directory>` for a flat tree of strict
@@ -42,7 +62,7 @@ Agent Skills copies, before any harness-only frontmatter extensions.
 
 ## Invocation Policy
 
-`charlies-workflow` and standalone Hallmark are explicit-only. Codex policy is
+All public workflows and standalone Hallmark are explicit-only. Codex policy is
 declared in each skill's `agents/openai.yaml`. Claude Code and Cursor receive
 their equivalent top-level extension only after copying. Routed helpers remain
 available for the parent workflow to select without disabling model invocation.
@@ -55,7 +75,8 @@ The canonical lifecycle fixture is synthetic and labels itself
 `deterministic-contract-fixture`; it cannot claim a model, browser, GitHub, or
 harness actually performed the work.
 
-Real Codex and Claude Code lifecycle runs have been measured; Cursor remains
+Real Codex and Claude Code lifecycle runs have been measured for the historical
+engineering workflow only; Cursor remains
 pending. On 2026-08-23, Codex CLI `0.149.0-alpha.4.1` and Claude Code `2.1.132`
 both completed discovery, spec approval, a separate plan, TDD delivery,
 three-viewport browser verification, cleanup, and real draft PR publication

@@ -2,13 +2,27 @@
   <img src="assets/greenbyte_logo.png" alt="GreenByte Studios logo" width="96">
 </p>
 
-# Charlie's Workflow Skills
+# Charlie's Stack
 
-The development skills used by **GreenByte Studios** to take a software request
-from discovery through a reviewed draft pull request. The package is
-**Codex-first, portable by the Agent Skills format**.
+**GreenByte Studios** workflows for engineering, content and delivery.
+The package is **Codex-first, portable by the Agent Skills format**.
 
-## Workflow
+## Choose an Entry
+
+Request a workflow directly, or ask the optional router to choose from
+verified installations in the same destination. Check the catalog below
+for entries in this checkout and the [harness matrix](docs/compatibility.md)
+for exclusions. Use the bare name with `--workflow`.
+
+- `charlies-stack`: choose a workflow or coordinate a handoff.
+- `charlies-workflow`: deliver a software feature or project.
+- `charlies-mode`: opt into experimental orchestration on Codex.
+- `charlies-content-workflow`: research, script and produce a master.
+- `tatirous-content-workflow`: edit footage into a reopenable Studio project.
+- `charlies-social-publishing`: prepare a reviewed master for distribution
+  on Codex. Confirm the exact batch separately. Stack evaluations only simulate it.
+
+## Engineering Workflow
 
 `charlies-workflow` is an explicit-only router:
 
@@ -24,16 +38,27 @@ UI work includes a three-viewport quality review.
 
 ## Included Skills
 
-- Router: `charlies-workflow`
-- Discovery and execution: `brainstorming`, `writing-plans`,
-  `test-driven-development`, `using-git-worktrees`,
-  `subagent-driven-development`
-- UI and browser QA: `emil-design-eng`, `ui-ux-pro-max`, `hallmark`,
-  `playwright`, `playwright-interactive`
-- Documentation and GitHub: `doc-it`, `pr-title-and-description`
+<!-- stack-catalog:start -->
+| Name | Kind | Invocation | Harnesses | License |
+| --- | --- | --- | --- | --- |
+| `charlies-workflow` | workflow | Explicit only | codex, claude, cursor | MIT |
+| `hallmark` | helper | Explicit only | codex, claude, cursor | MIT |
+| `emil-design-eng` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `ui-ux-pro-max` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `doc-it` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `pr-title-and-description` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `playwright` | helper | Implicit allowed | codex, claude, cursor | Apache-2.0 |
+| `playwright-interactive` | helper | Implicit allowed | codex, claude, cursor | Apache-2.0 |
+| `brainstorming` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `writing-plans` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `test-driven-development` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `using-git-worktrees` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `subagent-driven-development` | helper | Implicit allowed | codex, claude, cursor | MIT |
+<!-- stack-catalog:end -->
 
-`manifest.json` is the source of truth for ownership, licenses, activation,
-resources, and dependency closure.
+The table comes from [manifest.json](manifest.json). Harnesses here mean
+installer targets, not measured behavior. See [compatibility](docs/compatibility.md)
+for evidence by harness. Charlie's Stack is not release-ready.
 
 ## Install
 
@@ -50,13 +75,13 @@ For a project install, this is the safest default because it keeps the skills
 with one repository:
 
 ```bash
-# Codex or Cursor -> /path/to/project/.agents/skills
+# Codex -> /path/to/project/.agents/skills
 ./scripts/install.sh --scope project --project-dir /path/to/project \
-  --harness codex --skill charlies-workflow
+  --harness codex --workflow charlies-workflow --dry-run
 
 # Claude Code -> /path/to/project/.claude/skills
 ./scripts/install.sh --scope project --project-dir /path/to/project \
-  --harness claude --skill charlies-workflow
+  --harness claude --workflow charlies-workflow --dry-run
 ```
 
 ### User Install
@@ -65,11 +90,13 @@ Use an explicit user install to make the workflow available across projects:
 
 ```bash
 ./scripts/install.sh --scope user --harness codex \
-  --skill charlies-workflow
+  --skill charlies-workflow --dry-run
 ```
 
 Codex and Cursor user installs use `~/.agents/skills`; Claude Code uses
-`~/.claude/skills`.
+`~/.claude/skills`. Keep Codex and Cursor in separate destinations if
+their invocation metadata differs. Remove `--dry-run` only after reviewing
+the target, affected consumers and resolved dependencies.
 
 ### Selective Install
 
@@ -78,19 +105,49 @@ automatically:
 
 ```bash
 ./scripts/install.sh --scope project --project-dir /path/to/project \
-  --harness cursor --skill hallmark --skill emil-design-eng
+  --harness cursor --skill hallmark --skill emil-design-eng --dry-run
 ```
 
 Use `--target-dir /explicit/skills/path` for a custom destination. Running
-without a project, user, or custom destination is rejected. Existing skills are
-also rejected unless `--force` is supplied; forced replacements are backed
-up.
+without a project, user, or custom destination is rejected. Without a selector
+the installer keeps the historical 13 skills. Use repeatable `--workflow NAME`
+for a direct entry without adding an optional router.
+
+Profiles use `--profile NAME` instead of listing entries. The profiles
+are `developer` (engineering), `advanced-developer` (experimental Mode),
+`creator` (content), `filmmaker` (Tatirou), `social` (publishing), and `full`
+(compatible entries). They add Stack; installing Mode does not opt into
+delegation. Only use profiles shipped in `profiles/` for your release.
+Review exclusions before applying.
 
 Every successful install writes a receipt under
-`<skills-root>/.charlies-workflow-skills/receipt.json`. A second install at
-that destination requires uninstall first.
+`<skills-root>/.charlies-workflow-skills/receipt.json`. With a v2 receipt,
+add selections incrementally; repeating the same install is a no-op.
+An unowned copy requires explicit replacement with `--force` and a backup.
 Each installed skill also carries package license, third-party notice, and
 manifest provenance files so selective copies remain self-describing.
+
+### Inspect, Update and Recover
+
+Run doctor first. Resolve duplicate names, missing backups or modified copies
+before updating. Doctor does not prove harness discovery. For v1 receipts
+follow the [migration guide](docs/migration.md) before changing selections.
+
+```bash
+./scripts/doctor.sh --scope project --project-dir ../my-project --harness codex
+./scripts/update.sh --scope project --project-dir ../my-project --harness codex \
+  --workflow charlies-workflow --dry-run
+```
+
+Review shared consumers, then apply without `--dry-run` and keep the printed
+transaction ID. Stop concurrent writes. Use **one** of these commands on
+the same destination: recover an interrupted write or roll back a completed
+transaction. Neither accepts selectors or `--dry-run`. Run doctor again.
+
+```bash
+./scripts/update.sh --scope project --project-dir ../my-project --harness codex --recover ID
+./scripts/update.sh --scope project --project-dir ../my-project --harness codex --rollback ID
+```
 
 ### Uninstall
 
@@ -98,19 +155,24 @@ Use the same scope, or point directly to the receipted skills root:
 
 ```bash
 ./scripts/uninstall.sh --scope project --project-dir /path/to/project \
-  --harness codex
+  --harness codex --workflow charlies-workflow --dry-run
 
-./scripts/uninstall.sh --target-dir /explicit/skills/path
+./scripts/uninstall.sh --target-dir /explicit/skills/path --all --dry-run
 ```
 
-Uninstall removes unchanged package copies, restores forced-install backups,
-and retains any installed skill that was modified locally. A partial uninstall
-returns nonzero and keeps an active receipt so the modified copy can be handled
-deliberately and the uninstall retried.
+With v2, no selector previews only; `--all` removes the whole selection.
+With v1, no selector **removes** the managed selection. With v2, removing a
+profile or workflow preserves other direct selections and shared dependencies.
+The last consumer restores any verified original. Reconcile local changes
+before retrying a blocked removal.
 
 ## Use
 
-Invoke the router explicitly and describe the outcome:
+Use `$charlies-stack` in Codex or `/charlies-stack` in Claude Code or Cursor
+where registered. Substitute any supported entry name for direct invocation;
+the router is optional. For example, use `$charlies-workflow` in Codex or
+`/charlies-workflow` in Claude Code or Cursor where registered. Check
+discovery in the intended project first.
 
 ```text
 $charlies-workflow Add team invitations to this existing application.
@@ -157,11 +219,19 @@ roots, invocation policy, Hallmark network behavior, and current proof status.
 
 ```bash
 uv run --with pyyaml ./scripts/validate.sh
+uv run --with pyyaml python scripts/test_eval_stack.py
+uv run --with pyyaml python scripts/eval-stack.py --check-readme
+uv run --with pyyaml python scripts/eval-stack.py --dry-run
 ```
+
+After catalog changes regenerate the table with
+`python3 scripts/eval-stack.py --write-readme`. The Stack dry run lists
+requirements, not measured results. See the [release checklist](docs/release-checklist.md).
 
 Normal validation includes a deterministic contract proof of the complete
 lifecycle plus unit tests for the real-run adapters. It does not call a model.
-**Behavioral Smoke Evaluations** remain opt-in:
+The following **Behavioral Smoke Evaluations** and lifecycle commands are
+separate, opt-in engineering tools, not Stack validation:
 
 ```bash
 python3 scripts/eval-workflow.py --help

@@ -1,6 +1,62 @@
 # Cross-Harness E2E Telemetry Report
 
-This report records the first controlled Charlie's Workflow lifecycle run in
+## Stack: Pending
+
+No live Stack evidence is recorded. The historical engineering results below
+are not a Stack baseline pair. `python3 scripts/eval-stack.py --dry-run` prints
+requirements and missing inputs without launching a harness. The labels in
+[the matrix](../evals/stack-harness.json) describe the evidence to collect.
+See the [release checklist](release-checklist.md) before any authorized run.
+
+### Isolated Adapter Contract
+
+Only after approval, set `CHARLIES_STACK_ADAPTER` to an absolute path to a
+trusted executable and pin `CHARLIES_STACK_MODEL` and `CHARLIES_STACK_EFFORT`.
+Use `python3 scripts/eval-stack.py --live --harness codex` or substitute
+`claude`. No adapter is selected by default. The engineering lifecycle CLI
+is **not** a Stack adapter: it can create a real draft PR.
+
+Each invocation receives a new working directory, empty HOME, private TMPDIR
+and system PATH only. This is not an OS sandbox. The adapter must run the
+harness inside an isolated environment with the candidate package, pinned
+tools and synthetic fixtures. Deny host files, account integrations and
+network access except the approved model transport. Keep the independent
+oracle and logs outside the model workspace. Never forward host credentials.
+Use a fake remote and a recording publication adapter, even for live runs.
+
+Read one JSON object from stdin: `case`, `harness`, `language`, `invocation`
+(bare entry or null), `goal`, `model`, `effort`, `evidence` and
+`external_actions: "fixture-only"`. Render the harness-specific prefix;
+do not add an invocation to ordinary conversation. Use the disposable
+Feedback Inbox files provided in the working directory for engineering.
+For media use synthetic inputs and the candidate's `scripts/check_stack_media.py`
+with `--fixture evals/fixtures/stack/media.json`. Check the actual output
+and reopening in Studio separately. No downloads or production services.
+
+Exit zero and return one JSON object on stdout. Required fields:
+
+- `isolated: true`, `external_actions: []`, `passed` (independent checks),
+  actual `evidence` (live or simulated), `actual_route` (null for no delegation).
+- Observed `model`, `effort`, `versions` (CLI, package and tools), `input_hash`
+  (task and fixture excluding invocation), normalized `deliverable`,
+  `approvals` and `limits`. Never label a simulation live.
+
+Include available `repeated_questions`, `tool_calls`, `wall_time_ms`,
+`native.tokens` and Decant session metadata in the lifecycle evaluator's
+format. Missing metrics are unknown, not zero. Native uncached input,
+output, cache reads and writes are separate. Decant is supplementary.
+
+The run ID identifies a private temporary directory with numbered case
+plans, observations and stderr. Keep logs, routes, comparisons and artifacts
+private. For review, combine each plan with its result and pass the rows to
+`summarize_runs`, including separate package observations (case = entry,
+variant and evidence = `package`, harness, passed, external_actions).
+Only share aggregate counts and totals. A single harness cannot clear the
+release gate. Explain each divergence and rerun the affected pair.
+
+## Historical Engineering Evaluation
+
+The following records the first controlled Charlie's Workflow lifecycle run in
 Codex and Claude Code. It combines native harness logs, Decant `0.4.0`, GitHub
 delivery data, independent tests, and a hidden browser oracle. Raw transcripts,
 Decant databases, screenshots, and private fixture paths remain local under the
