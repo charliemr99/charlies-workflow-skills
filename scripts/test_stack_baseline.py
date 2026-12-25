@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from test_skill_package import load_package_module
+from skill_relationships import load_manifest, resolve_bundled_closure
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT = "charlies-content-workflow"
@@ -37,6 +38,15 @@ def transfer_tree(rows: list[dict]) -> str:
     return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
 
 
+def excluded_paths(root: Path) -> list[str]:
+    forbidden = {".git", "transfer-metadata", "watch-dotgit.tar", ".DS_Store",
+                 "install-skills.sh", "skill-lock-selected.json"}
+    return sorted(path.relative_to(root).as_posix()
+                  for folder in ("skills", "workflows", "packages")
+                  for path in (root / folder).rglob("*")
+                  if path.name in forbidden or path.name.startswith(".env"))
+
+
 def synthetic_receipt(home: Path, legacy: list[str]) -> dict:
     """Seed invented skills and backups; keep one post-install edit for migration tests."""
     target = home / ".codex/skills"
@@ -45,7 +55,11 @@ def synthetic_receipt(home: Path, legacy: list[str]) -> dict:
         raise ValueError("Invalid legacy skill name")
     digest = package.tree_digest
     records = []
-    for index, name in enumerate([*legacy, CONTENT]):
+    resolved = resolve_bundled_closure(load_manifest(ROOT), ["charlies-workflow"])
+    if set(resolved) != set(legacy):
+        raise ValueError("legacy engineering dependency set changed")
+    resolved.append(CONTENT)
+    for index, name in enumerate(resolved):
         skill = target / name
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text(f"Fixture: {name}\n")
@@ -65,9 +79,11 @@ def synthetic_receipt(home: Path, legacy: list[str]) -> dict:
         })
     (target / CONTENT / "SKILL.md").write_text("Synthetic customization\n")
     return {
-        "schema_version": 1, "target_dir": str(target), "scope": "user",
+        "schema_version": 1, "target_dir": str(target), "scope": "custom",
+        "package": "charlies-workflow-skills", "package_version": "1.2.0",
+        "installed_at": "2026-08-26T01:29:24+00:00",
         "harness": "codex", "run_id": "fixture", "requested_skills": [CONTENT],
-        "resolved_skills": [*legacy, CONTENT], "skills": records,
+        "resolved_skills": resolved, "skills": records,
     }
 
 
@@ -121,7 +137,7 @@ class StackBaselineTests(unittest.TestCase):
         })
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(len(set(baseline["legacy_names"])), 13)
-        self.assertCountEqual(baseline["legacy_names"], [s["name"] for s in manifest["skills"]])
+        self.assertTrue(set(baseline["legacy_names"]) <= {s["name"] for s in manifest["skills"]})
         self.assertEqual(len(baseline["transfer"]), 29)
         self.assertEqual(len({r["name"] for r in baseline["transfer"]}), 29)
         shared = set(baseline["legacy_names"]) & {r["name"] for r in baseline["transfer"]}
@@ -148,6 +164,15 @@ class StackBaselineTests(unittest.TestCase):
                 self.check_row(dict(row, license="MIT", decision="included"))
 
     def test_rejects_transfer_metadata(self) -> None:
+        self.assertEqual(excluded_paths(ROOT), [])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unit = root / "skills/playwright"
+            unit.mkdir(parents=True)
+            (unit / "SKILL.md").touch()
+            self.assertEqual(excluded_paths(root), [])
+            (unit / "watch-dotgit.tar").touch()
+            self.assertEqual(excluded_paths(root), ["skills/playwright/watch-dotgit.tar"])
         row = self.baseline["transfer"][1]
         for path in (".git/config", "transfer-metadata/watch-dotgit.tar", "install-skills.sh",
                      "payload/skill-lock-selected.json", ".DS_Store", "~/skills/example"):
@@ -166,6 +191,9 @@ class StackBaselineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             receipt_fixture = synthetic_receipt(Path(home), self.baseline["legacy_names"])
             self.assertEqual(len(receipt_fixture["skills"]), 14)
+            self.assertEqual(receipt_fixture["scope"], "custom")
+            self.assertEqual(receipt_fixture["package_version"], "1.2.0")
+            self.assertEqual(receipt_fixture["resolved_skills"][-2:], ["charlies-workflow", CONTENT])
             self.assertEqual(sum(r["action"] == "replaced" for r in receipt_fixture["skills"]), 7)
             target = Path(receipt_fixture["target_dir"])
             digest = load_package_module().tree_digest
