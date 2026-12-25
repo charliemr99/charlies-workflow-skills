@@ -404,6 +404,81 @@
         "path": "workflows/charlies-stack"
       },
       "notes": "Optional explicit-only router. Install references/catalog.json from the full catalog before recording installed_digest."
+    },
+    {
+      "name": "charlies-content-workflow",
+      "kind": "workflow",
+      "package_path": "workflows/charlies-content-workflow",
+      "harnesses": [
+        "codex",
+        "claude",
+        "cursor"
+      ],
+      "capabilities": [],
+      "resources": [],
+      "routing": {
+        "deliverables": [
+          "video"
+        ],
+        "positive": [
+          "Prepare a short-form video",
+          "Compare two frameworks in a Reel with measured benchmarks"
+        ],
+        "negative": [
+          "Rewrite a caption",
+          "Translate a line",
+          "Publish an existing master"
+        ],
+        "inputs": [
+          "goal",
+          "authorized scope",
+          "language variants",
+          "sources and available media"
+        ],
+        "outputs": [
+          "verified master per language or documented blocker",
+          "evidence-backed script",
+          "shot matrix"
+        ],
+        "maturity": "experimental",
+        "limits": [
+          "No implicit activation or recursive delegation",
+          "Never publish or infer publication approval"
+        ],
+        "optional_capabilities": [
+          "benchmark",
+          "browser",
+          "hyperframes",
+          "ffmpeg",
+          "ffprobe"
+        ]
+      },
+      "category": "workflow",
+      "ownership": "greenbyte-authored",
+      "license": "MIT",
+      "adapted": false,
+      "activation": {
+        "role": "explicit-entry",
+        "implicit": false
+      },
+      "dependencies": {
+        "bundled": [],
+        "external_required": [],
+        "external_optional": []
+      },
+      "required_resources": [
+        "agents/openai.yaml",
+        "references/planning.md",
+        "references/content-brief-and-research.md",
+        "references/claims-and-evidence.md",
+        "references/production-and-hyperframes.md",
+        "references/final-av-qa-and-handoff.md"
+      ],
+      "source": {
+        "type": "repository-owned",
+        "path": "workflows/charlies-content-workflow"
+      },
+      "notes": "Independent content production. MIT package license and notices accompany the installed workflow."
     }
   ]
 }
