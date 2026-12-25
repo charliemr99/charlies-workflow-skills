@@ -21,12 +21,18 @@ from typing import Any, Iterator
 
 
 Doc = dict[str, Any]
+Fingerprint = tuple[str, str]
 STATE = ".charlies-workflow-skills"
 
 
 def tree_digest(path: Path) -> str:
     """Match skill-package.py, including chunk framing and link text."""
+    return _fingerprint(path)[0]
+
+
+def _fingerprint(path: Path) -> Fingerprint:
     digest = hashlib.sha256()
+    permissions = hashlib.sha256()
 
     def add(data: bytes) -> None:
         digest.update(len(data).to_bytes(8, "big"))
@@ -43,6 +49,8 @@ def tree_digest(path: Path) -> str:
         items.extend(sorted(descendants(path), key=Path.as_posix))
     for item in items:
         mode = item.lstat().st_mode
+        # One fixed-width mode per entry, in the legacy digest's path order.
+        permissions.update(stat.S_IMODE(mode).to_bytes(2, "big"))
         add(item.relative_to(path).as_posix().encode())
         add(f"{mode & 0o111:o}".encode())
         if stat.S_ISLNK(mode):
@@ -57,7 +65,7 @@ def tree_digest(path: Path) -> str:
                     add(chunk)
         else:
             raise ValueError(f"unsupported filesystem entry: {item}")
-    return digest.hexdigest()
+    return digest.hexdigest(), permissions.hexdigest()
 
 
 def _mode(path: Path) -> int | None:
@@ -75,6 +83,8 @@ def _directory(path: Path, *, create: bool = False) -> Path:
         mode = _mode(part)
         if mode is None and create:
             part.mkdir(mode=0o700, exist_ok=True)
+            _sync(part)
+            _sync(part.parent)
             mode = part.lstat().st_mode
         if mode is None or not stat.S_ISDIR(mode):
             raise ValueError(f"expected a real directory: {part}")
@@ -91,12 +101,26 @@ def _read(path: Path) -> str | None:
     return path.read_bytes().decode()
 
 
-def _sync(directory: Path) -> None:
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def _sync(path: Path, *, directory: bool = True) -> None:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory else os.O_NONBLOCK)
+    fd = os.open(path, flags)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _sync_tree(path: Path) -> None:
+    """Flush copies bottom-up. Link entries are covered by their parent directory."""
+    for child in path.iterdir():
+        mode = child.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            _sync_tree(child)
+        elif stat.S_ISREG(mode):
+            _sync(child, directory=False)
+        elif not stat.S_ISLNK(mode):
+            raise ValueError(f"unsupported filesystem entry: {child}")
+    _sync(path)
 
 
 def _write(path: Path, text: str, mode: int = 0o600) -> None:
@@ -110,8 +134,8 @@ def _write(path: Path, text: str, mode: int = 0o600) -> None:
     _sync(path.parent)
 
 
-def _move(src: Path, dst: Path) -> None:
-    _directory(src)
+def _move(src: Path, dst: Path, expected: Fingerprint) -> None:
+    _check(src, expected)
     _directory(dst.parent)
     if _mode(dst) is not None:
         raise ValueError(f"destination occupied: {dst}")
@@ -141,7 +165,7 @@ def _id(value: Any) -> str:
     return value
 
 
-def _operations(plan: Doc) -> list[Doc]:
+def _operations(plan: Doc, *, require_source: bool) -> list[Doc]:
     tx = _id(plan.get("id"))
     ops = plan.get("operations")
     if not isinstance(ops, list):
@@ -161,6 +185,19 @@ def _operations(plan: Doc) -> list[Doc]:
                 not isinstance(value, str) or not re.fullmatch("[a-f0-9]{64}", value)
             ):
                 raise ValueError(f"invalid digest: {name}")
+        before, after = op["before_hash"], op["after_hash"]
+        if before is None and after is None:
+            raise ValueError(f"empty operation: {name}")
+        if require_source and ("source" not in op or (op["source"] is None) != (after is None)):
+            raise ValueError("source and after_hash must agree")
+        if before is None:
+            action = "install"
+        elif after is None:
+            action = "remove"
+        else:
+            action = "update"
+        if "action" in op and op["action"] != action:
+            raise ValueError(f"expected {action} operation: {name}")
         if op["backup"] is not None and (
             not op["before_hash"] or op["backup"] != f"{STATE}/backups/{tx}/{name}"
         ):
@@ -181,18 +218,36 @@ def _locked(target: Path, *, create: bool = False) -> Iterator[Path]:
         os.close(fd)
 
 
-def _digest(path: Path) -> str | None:
+def _tree(path: Path) -> Fingerprint | None:
     _directory(path.parent)
     mode = _mode(path)
     if mode is None:
         return None
     if not stat.S_ISDIR(mode):
         raise ValueError(f"expected a real tree: {path}")
-    return tree_digest(path)
+    return _fingerprint(path)
 
 
-def _check(path: Path, expected: str | None) -> None:
-    if _digest(path) != expected:
+def _capture_permissions(path: Path, expected_hash: str | None) -> str | None:
+    actual = _tree(path)
+    if (actual[0] if actual else None) != expected_hash:
+        raise ValueError(f"tree changed: {path}")
+    return actual[1] if actual else None
+
+
+def _expected(op: Doc, side: str) -> Fingerprint | None:
+    digest = op[f"{side}_hash"]
+    permissions = op.get(f"{side}_permissions")
+    if digest is None and permissions is None:
+        return None
+    if (digest is None or not isinstance(permissions, str)
+            or not re.fullmatch("[a-f0-9]{64}", permissions)):
+        raise ValueError(f"invalid {side} permissions: {op['name']}")
+    return digest, permissions
+
+
+def _check(path: Path, expected: Fingerprint | None) -> None:
+    if _tree(path) != expected:
         raise ValueError(f"tree changed: {path}")
 
 
@@ -221,17 +276,16 @@ def _receipt(path: Path, expected: str | None, new: str | None, mode: int) -> No
 def _stage(target: Path, tx: Path, ops: list[Doc]) -> None:
     for op in ops:
         live = target / op["name"]
-        _check(live, op["before_hash"])
-        source = op.get("source")
-        if "source" not in op or (source is None) != (op["after_hash"] is None):
-            raise ValueError("source and after_hash must agree")
+        op["before_permissions"] = _capture_permissions(live, op["before_hash"])
+        source = op["source"]
+        op["after_permissions"] = None
         if source is not None:
             if not isinstance(source, str) or not Path(source).is_absolute():
                 raise ValueError("expected absolute source directory")
             src = _directory(Path(source))
             if tx.absolute().is_relative_to(src):
                 raise ValueError("source contains staging area")
-            _check(src, op["after_hash"])
+            op["after_permissions"] = _capture_permissions(src, op["after_hash"])
         if op["backup"]:
             backup = target / op["backup"]
             _directory(backup.parent, create=True)
@@ -249,19 +303,22 @@ def _stage(target: Path, tx: Path, ops: list[Doc]) -> None:
             original = tx / "original" / name
             shutil.copytree(target / name, original, symlinks=True)
 
+    _sync_tree(tx)
+    _sync(tx.parent)
+
     # An editor need not honor our lock. Recheck the whole batch after copying.
     for op in ops:
         name = op["name"]
-        _check(target / name, op["before_hash"])
-        _check(tx / "staged" / name, op["after_hash"])
+        _check(target / name, _expected(op, "before"))
+        _check(tx / "staged" / name, _expected(op, "after"))
         if op["backup"]:
-            _check(tx / "original" / name, op["before_hash"])
+            _check(tx / "original" / name, _expected(op, "before"))
             _check(target / op["backup"], None)
 
 
 def apply_transaction(target: Path, changes: Doc) -> Doc:
     """Stage all copies, publish the undo plan, then commit the receipt last."""
-    ops = [op.copy() for op in _operations(_document(changes))]
+    ops = [op.copy() for op in _operations(_document(changes), require_source=True)]
     if not {"prior_receipt", "next_receipt"} <= changes.keys():
         raise ValueError("missing receipt preconditions")
     tx_id = changes["id"]
@@ -276,29 +333,31 @@ def apply_transaction(target: Path, changes: Doc) -> Doc:
             raise ValueError("stale receipt")
         mode = stat.S_IMODE(receipt.lstat().st_mode) if prior is not None else 0o600
         # Recovery must never need the caller's external staging directory.
-        fields = ("name", "before_hash", "after_hash", "backup")
+        fields = ("name", "before_hash", "after_hash", "backup",
+                  "before_permissions", "after_permissions")
         journal = {
             "id": tx_id,
             "prior": prior,
             "next": _json(changes["next_receipt"]),
             "mode": mode,
-            "operations": [{k: op[k] for k in fields} for op in ops],
         }
         tx = root / tx_id
         _stage(target, tx, ops)
+        journal["operations"] = [{k: op[k] for k in fields} for op in ops]
         if _read(receipt) != prior:
             raise ValueError("receipt changed during staging")
         _record(root, journal, "applying")
         for op in ops:
             name = op["name"]
             live = target / name
-            _check(live, op["before_hash"])
-            if op["backup"]:
-                _move(tx / "original" / name, target / op["backup"])
-            if op["before_hash"]:
-                _move(live, tx / "before" / name)
-            if op["after_hash"]:
-                _move(tx / "staged" / name, live)
+            before, after = _expected(op, "before"), _expected(op, "after")
+            if before:
+                if op["backup"]:
+                    _check(live, before)
+                    _move(tx / "original" / name, target / op["backup"], before)
+                _move(live, tx / "before" / name, before)
+            if after:
+                _move(tx / "staged" / name, live, after)
         for op in ops:
             _verify_and_plan_undo(target, tx, op, completed=True)
         _record(root, journal, "committing")
@@ -309,7 +368,7 @@ def apply_transaction(target: Path, changes: Doc) -> Doc:
 
 def _verify_and_plan_undo(
     target: Path, tx: Path, op: Doc, completed: bool
-) -> list[tuple[Path, Path]]:
+) -> list[tuple[Path, Path, Fingerprint]]:
     """Only the states before, between, and after the two renames are valid.
 
     Undo uses the same slots in reverse, so a second interruption is resumable.
@@ -319,23 +378,23 @@ def _verify_and_plan_undo(
     live = target / name
     snapshot = tx / "before" / name
     stage = tx / "staged" / name
-    before, after = op["before_hash"], op["after_hash"]
-    actual = (_digest(snapshot), _digest(live), _digest(stage))
+    before, after = _expected(op, "before"), _expected(op, "after")
+    actual = (_tree(snapshot), _tree(live), _tree(stage))
     if op["backup"]:
-        copies = (_digest(tx / "original" / name), _digest(target / op["backup"]))
+        copies = (_tree(tx / "original" / name), _tree(target / op["backup"]))
         untouched = not completed and actual == (None, before, after)
         if copies != (None, before) and not (untouched and copies == (before, None)):
             raise ValueError(f"backup changed: {name}")
     if actual == (before, after, None):
-        moves = [(live, stage)] if after else []
+        moves = [(live, stage, after)] if after else []
         if before:
-            moves.append((snapshot, live))
+            moves.append((snapshot, live, before))
         return moves
     if not completed:
         if actual == (None, before, after):
             return []
         if actual == (before, None, after) and before:
-            return [(snapshot, live)]
+            return [(snapshot, live, before)]
     raise ValueError(f"unexpected tree state: {name}")
 
 
@@ -371,12 +430,16 @@ def _restore(target: Path, transaction_id: str, *, committed: bool) -> Doc:
         tx = _directory(root / tx_id)
         moves = []
         completed = status in ("committing", "committed")
-        for op in reversed(_operations(journal)):
+        ops = _operations(journal, require_source=False)
+        for op in reversed(ops):
             moves.extend(_verify_and_plan_undo(target, tx, op, completed))
 
         _record(root, journal, "restoring")
-        for src, dst in moves:
-            _move(src, dst)
+        for src, dst, expected in moves:
+            _move(src, dst, expected)
+        for op in ops:
+            if _verify_and_plan_undo(target, tx, op, completed=False):
+                raise ValueError(f"incomplete restore: {op['name']}")
         _receipt(receipt, actual, prior, mode)
         _record(root, journal, "restored")
         return {"id": tx_id, "status": "restored"}

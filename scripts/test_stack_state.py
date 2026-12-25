@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -178,6 +179,52 @@ class TransactionTests(unittest.TestCase):
             apply_transaction(self.target, competing)
         self.check_recovery("tx")
 
+    def test_copies_and_directories_synced_before_journal(self):
+        nested = self.source / "nested"
+        nested.mkdir()
+        (nested / "data").write_bytes(b"payload")
+        (nested / "external").symlink_to(self.live)
+        self.after = legacy.tree_digest(self.source)
+        tx = self.state / "transactions" / "tx"
+        stage = tx / "staged" / "sample"
+        original = tx / "original" / "sample"
+        backup = self.state / "backups" / "tx"
+        fsync, replace = os.fsync, os.replace
+        synced = set()
+
+        def sync(fd):
+            fsync(fd)
+            synced.add(os.fstat(fd).st_ino)
+
+        def publish(src, dst):
+            if dst == self.state / "transaction.json" and not dst.exists():
+                expected = (
+                    stage / "run", stage / "nested" / "data", stage / "nested", stage,
+                    original / "run", original, tx / "staged", tx / "original",
+                    tx / "before", tx, tx.parent, backup, backup.parent, self.state,
+                )
+                self.assertEqual([p for p in expected if p.stat().st_ino not in synced], [])
+                self.assertNotIn((self.live / "run").stat().st_ino, synced)
+            replace(src, dst)
+
+        with mock.patch("os.fsync", sync), mock.patch("os.replace", publish):
+            apply_transaction(self.target, self.plan())
+
+    def test_failed_backup_sync_stops_before_journal(self):
+        original = self.state / "transactions" / "tx" / "original" / "sample" / "run"
+        fsync = os.fsync
+
+        def fail(fd):
+            if original.exists() and os.path.samestat(os.fstat(fd), original.stat()):
+                raise OSError("backup sync failed")
+            fsync(fd)
+
+        with mock.patch("os.fsync", fail), self.assertRaisesRegex(OSError, "backup sync"):
+            apply_transaction(self.target, self.plan())
+        self.assertFalse((self.state / "transaction.json").exists())
+        self.assertEqual(tree_digest(self.live), self.before)
+        self.assertEqual(self.receipt.read_bytes(), self.prior)
+
     def test_two_writers(self):
         # While the first writer is staging, a second process cannot enter.
         copytree = shutil.copytree
@@ -209,6 +256,47 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(legacy.tree_digest(self.live), self.before)
         self.assertEqual(self.receipt.read_bytes(), self.prior)
 
+    def test_inconsistent_actions_rejected_before_staging(self):
+        cases = (
+            dict(action="install", source=None, after_hash=None),
+            dict(action="remove"),
+            dict(action="install"),
+            dict(action=None),
+            dict(action="unknown"),
+            dict(action="update", before_hash=None, name="fresh", backup=None),
+            dict(source=None, before_hash=None, after_hash=None, name="fresh", backup=None),
+            dict(action="remove", after_hash=None),
+        )
+        for index, fields in enumerate(cases):
+            with self.subTest(fields=fields):
+                target = self.root / f"case{index}"
+                shutil.copytree(self.target, target, symlinks=True)
+                plan = self.plan()
+                plan["operations"][0].update(fields)
+                with self.assertRaises(ValueError):
+                    apply_transaction(target, plan)
+                self.assertFalse((target / STATE / "transactions" / "tx").exists())
+                self.assertFalse((target / STATE / "backups").exists())
+                self.assertEqual(tree_digest(target / "sample"), self.before)
+                self.assertEqual((target / STATE / "receipt.json").read_bytes(), self.prior)
+
+    def test_consistent_optional_actions(self):
+        plan = self.plan()
+        op = plan["operations"][0]
+        op["action"] = "update"
+        plan["operations"].extend([
+            dict(op, action="install", name="fresh", before_hash=None, backup=None),
+            dict(op, action="remove", name="old", after_hash=None, source=None, backup=None),
+        ])
+        old = self.target / "old"
+        shutil.copytree(self.live, old, symlinks=True)
+        apply_transaction(self.target, plan)
+        self.assertEqual(tree_digest(self.live), self.after)
+        self.assertEqual(tree_digest(self.target / "fresh"), self.after)
+        self.assertFalse(old.exists())
+        rollback(self.target, "tx")
+        self.assertEqual(tree_digest(old), self.before)
+
     def test_edit_during_staging_stops_before_first_move(self):
         other = self.target / "other"
         copytree = shutil.copytree
@@ -238,6 +326,21 @@ class TransactionTests(unittest.TestCase):
                 else:
                     self.assertTrue(other.is_dir())
 
+    def test_live_edit_before_force_backup_stops_publication(self):
+        plan = self.plan()
+        replace = os.replace
+
+        def edit(src, dst):
+            replace(src, dst)
+            if dst == self.state / "transaction.json":
+                (self.live / "run").write_text("late edit")
+
+        with mock.patch("os.replace", edit), self.assertRaises(ValueError):
+            apply_transaction(self.target, plan)
+        self.assertFalse((self.target / plan["operations"][0]["backup"]).exists())
+        self.assertEqual((self.live / "run").read_text(), "late edit")
+        self.assertEqual(self.receipt.read_bytes(), self.prior)
+
     def test_recovery_resumes_interrupted_rollback(self):
         apply_transaction(self.target, self.plan())
         replace = os.replace
@@ -250,6 +353,69 @@ class TransactionTests(unittest.TestCase):
         with mock.patch("os.replace", stop), self.assertRaisesRegex(OSError, "interrupted"):
             rollback(self.target, "tx")
         self.assertFalse(self.live.exists())
+        self.check_recovery("tx")
+
+    def test_recovery_rechecks_sources_after_restoring_record(self):
+        journal = self.state / "transaction.json"
+        replace = os.replace
+        for slot in ("live", "before"):
+            with self.subTest(slot=slot):
+                self.crash(self.plan(slot), "receipt")
+                receipt = self.receipt.read_bytes()
+                tx = self.state / "transactions" / slot
+                snapshot = tx / "before" / "sample"
+                source = self.live if slot == "live" else snapshot
+
+                def edit(src, dst):
+                    replace(src, dst)
+                    if dst == journal and json.loads(journal.read_bytes())["status"] == "restoring":
+                        (source / "run").write_text("late edit")
+
+                with mock.patch("os.replace", edit), self.assertRaises(ValueError):
+                    recover(self.target, slot)
+                self.assertEqual((source / "run").read_text(), "late edit")
+                self.assertEqual(self.receipt.read_bytes(), receipt)
+                (source / "run").write_text("replacement" if slot == "live" else "original")
+                self.check_recovery(slot)
+
+    def test_recovery_rechecks_whole_batch_before_receipt(self):
+        plan = self.plan()
+        plan["operations"].append(dict(plan["operations"][0], name="other",
+                                       before_hash=None, backup=None))
+        self.crash(plan, "receipt")
+        receipt = self.receipt.read_bytes()
+        other = self.target / "other"
+        replace = os.replace
+
+        def edit(src, dst):
+            replace(src, dst)
+            if dst == self.live:
+                other.mkdir()
+
+        with mock.patch("os.replace", edit), self.assertRaises(ValueError):
+            recover(self.target, "tx")
+        self.assertTrue(other.is_dir())
+        self.assertEqual(self.receipt.read_bytes(), receipt)
+        other.rmdir()
+        self.check_recovery("tx")
+
+    def test_recovery_preserves_destination_created_during_source_check(self):
+        self.crash(self.plan(), "receipt")
+        receipt = self.receipt.read_bytes()
+        snapshot = self.state / "transactions" / "tx" / "before" / "sample"
+        open_path = Path.open
+
+        def edit(path, *args, **kwargs):
+            if path == snapshot / "run" and not self.live.exists():
+                self.live.mkdir()
+            return open_path(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", edit), self.assertRaises(ValueError):
+            recover(self.target, "tx")
+        self.assertEqual(list(self.live.iterdir()), [])
+        self.assertEqual(tree_digest(snapshot), self.before)
+        self.assertEqual(self.receipt.read_bytes(), receipt)
+        self.live.rmdir()
         self.check_recovery("tx")
 
     def test_edited_backup_or_snapshot_blocks_rollback(self):
@@ -268,6 +434,43 @@ class TransactionTests(unittest.TestCase):
         rollback(self.target, "tx")
         self.assertEqual(legacy.tree_digest(backup), self.before)
         self.assertEqual(legacy.tree_digest(self.live), self.before)
+
+    def test_recovery_rejects_mode_changes_in_snapshot_backup_and_live(self):
+        plan = self.plan()
+        self.crash(plan, "receipt")
+        receipt = self.receipt.read_bytes()
+        tx = self.state / "transactions" / "tx"
+        snapshot = tx / "before" / "sample"
+        backup = self.target / plan["operations"][0]["backup"]
+        for path in (snapshot / "run", snapshot, backup / "run", self.live / "run"):
+            original = stat.S_IMODE(path.stat().st_mode)
+            changed = 0o773 if path == snapshot / "run" else original ^ 0o020
+            path.chmod(changed)
+            self.assertEqual(tree_digest(snapshot), self.before)
+            self.assertEqual(tree_digest(backup), self.before)
+            self.assertEqual(tree_digest(self.live), self.after)
+            with self.assertRaises(ValueError, msg=str(path)):
+                recover(self.target, "tx")
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), changed)
+            self.assertEqual(self.receipt.read_bytes(), receipt)
+            path.chmod(original)
+        self.check_recovery("tx")
+
+    def test_mode_change_during_copy_stops_before_journal(self):
+        copytree = shutil.copytree
+
+        def edit(src, dst, **kwargs):
+            result = copytree(src, dst, **kwargs)
+            if Path(src) == self.source:
+                run = dst / "run"
+                run.chmod(stat.S_IMODE(run.stat().st_mode) ^ 0o020)
+            return result
+
+        with mock.patch("shutil.copytree", edit), self.assertRaises(ValueError):
+            apply_transaction(self.target, self.plan())
+        self.assertFalse((self.state / "transaction.json").exists())
+        self.assertEqual(tree_digest(self.live), self.before)
+        self.assertEqual(self.receipt.read_bytes(), self.prior)
 
     def test_divergence_stops_entire_recovery(self):
         plan = self.plan()
