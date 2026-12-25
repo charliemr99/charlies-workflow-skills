@@ -225,6 +225,22 @@ class StackRoutes(unittest.TestCase):
         self.caps["resolved"][DEV] = str(self.target / DEV)
         self.assertEqual(self.ask()["status"], "route")
 
+    def test_engineering_resumes_after_ui_search(self):
+        self.install_engineering_and_stack()
+        run = {"id": "ui", "project": str(self.project), "scope": "local", "artifacts": {}}
+        first = self.ask(run={**run, "goal": "Improve the form"})
+        self.assertEqual(first["workflow"], DEV)
+        scripts = self.target / "ui-ux-pro-max/scripts"
+        result = subprocess.run(
+            [sys.executable, "-E", str(scripts / "search.py"), "glassmorphism", "--domain", "style"],
+            cwd=self.project, check=True, capture_output=True, text=True,
+        )
+        self.assertIn("### Result 1", result.stdout)
+        resumed = self.ask(run=run)
+        self.assertEqual(resumed["status"], "route", resumed)
+        self.assertEqual(resumed["workflow"], DEV)
+        self.assertFalse((scripts / "__pycache__").exists())
+
     def test_installed_router_and_engineering(self):
         self.install_engineering_and_stack()
         entries = json.loads(self.catalog.read_text())["entries"]

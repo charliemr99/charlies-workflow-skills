@@ -20,7 +20,7 @@ def observation(variant="direct", **changes):
     return {
         "case": "feedback-inbox", "harness": "codex", "variant": variant,
         "evidence": "live", "model": "fixture", "effort": "high",
-        "versions": {"cli": "1", "package": CANDIDATE}, "input_hash": "same",
+        "versions": {"cli": "1", "package": CANDIDATE, "tools": {"fixture": "2"}}, "input_hash": "same",
         "isolated": True, "router_activated": variant == "routed",
         "expected_route": "charlies-workflow", "actual_route": "charlies-workflow",
         "deliverable": "filters", "approvals": ["spec"], "limits": ["fake remote"],
@@ -85,6 +85,28 @@ class StackTests(unittest.TestCase):
         runs[-1]["external_actions"] = ["publish"]
         self.assertFalse(summarize(runs)["release_ready"])
         del runs[-1]["external_actions"]
+        self.assertFalse(summarize(runs)["release_ready"])
+
+    def test_comparisons_require_observed_cli_and_tool_versions(self):
+        runs = self.complete_matrix()
+        summarize = self.runner.summarize_runs
+        package_only = [dict(r, versions={"package": CANDIDATE}) for r in runs]
+        self.assertFalse(summarize(package_only)["release_ready"])
+        for case in ("feedback-inbox", "prepare-only"):
+            for controls in ({"tools": {"fixture": "2"}}, {"cli": " ", "tools": {"fixture": "2"}},
+                             {"cli": "1"}, {"cli": "1", "tools": {}}, {"cli": "1", "tools": "2"},
+                             {"cli": "1", "tools": {"": "2"}}, {"cli": "1", "tools": {"fixture": None}}):
+                with self.subTest(case=case, controls=controls):
+                    versions = dict(controls, package=CANDIDATE)
+                    report = summarize([dict(r, versions=versions) if r["case"] == case else r for r in runs])
+                    self.assertFalse(report["comparable"])
+                    self.assertFalse(report["passed"])
+                    self.assertFalse(report["release_ready"])
+
+        negative = next(r for r in runs if r["variant"] == "uninvoked")
+        negative["versions"]["tools"] = {}
+        self.assertTrue(summarize(runs)["release_ready"])
+        del negative["versions"]["cli"]
         self.assertFalse(summarize(runs)["release_ready"])
 
     def test_imported_matrix_requires_explicit_isolation(self):
@@ -188,7 +210,8 @@ assert req['harness'] == 'codex' and req['model'] == 'fixture'
 print(json.dumps(dict(isolated=True, passed=True, external_actions=[], evidence='simulated',
     router_activated=req['invocation'] == 'charlies-stack',
     actual_route='charlies-social-publishing', model=req['model'], effort=req['effort'],
-    versions={'cli':'1','package':'a' * 40}, input_hash='fixture', deliverable='preview', approvals=[], limits=['fake'],
+    versions={'cli':'1','package':'a' * 40,'tools':{'fake':'2'}}, input_hash='fixture',
+    deliverable='preview', approvals=[], limits=['fake'],
     transcript='not-for-export')))
 """)
             adapter.chmod(0o700)

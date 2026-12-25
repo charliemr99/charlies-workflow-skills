@@ -58,10 +58,21 @@ plans, observations and stderr. Keep logs, routes, comparisons and artifacts
 private. For review, combine each plan with its result and pass the rows to
 `summarize_runs`, including separate package observations (case = entry,
 variant and evidence = `package`, harness, passed, external_actions, versions.package).
-Every observation must identify the same immutable candidate in
-`versions.package` (full lowercase Git commit SHA, 40 or 64 hex digits).
-Other versions may vary between pairs. Imported live and simulated results
-require the same explicit isolation and activation evidence as adapter runs.
+The `versions` object has these required fields:
+
+- `package`: the same full lowercase Git commit SHA (40 or 64 hex digits)
+  across all observations. This alone suffices for package checks.
+- `cli`: observed harness CLI version, a nonblank string for every live
+  or simulated observation, including negative cases.
+- `tools`: an object mapping each tool used to its observed version, e.g.
+  `{"node":"22.14.0","playwright":"1.51.0"}`. Names and versions must be
+  nonblank strings. Include fake tools for simulations. Only cases with
+  no planned workflow and no tools used may report `{}`; never omit the field
+  from live or simulated evidence.
+
+The entire object must match within a direct/routed pair. CLI and tool
+versions may vary between pairs. Imported live and simulated results require
+the same explicit isolation and activation evidence as adapter runs.
 
 Report `live_route_hits` out of `live_route_total` separately from
 `simulated_route_hits` out of `simulated_route_total`. Each total counts

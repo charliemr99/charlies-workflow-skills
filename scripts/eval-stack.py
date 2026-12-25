@@ -117,6 +117,18 @@ def candidate_sha(run: Doc) -> str | None:
     return None
 
 
+def observed_versions(run: Doc, plan: Doc) -> bool:
+    versions = run.get("versions")
+    if not isinstance(versions, dict):
+        return False
+    cli, tools = versions.get("cli"), versions.get("tools")
+    if not isinstance(cli, str) or not cli.strip() or not isinstance(tools, dict):
+        return False
+    if plan["expected_route"] and not tools:
+        return False
+    return all(isinstance(value, str) and value.strip() for item in tools.items() for value in item)
+
+
 def summarize_runs(runs: list[Doc]) -> Doc:
     """Score reviewed observations against the plan. Never copy arbitrary fields to output."""
     expected = {case_key(row): row for row in planned_cases()}
@@ -125,6 +137,7 @@ def summarize_runs(runs: list[Doc]) -> Doc:
     candidates = {candidate_sha(run) for run in runs}
     same_candidate = len(candidates) == 1 and None not in candidates
     valid = same_candidate and unique
+    comparable = valid
     pairs = defaultdict(dict)
     hits = {"live": 0, "simulated": 0}
     totals = {"live": 0, "simulated": 0}
@@ -138,6 +151,8 @@ def summarize_runs(runs: list[Doc]) -> Doc:
             valid = False
         if variant == "package":
             continue
+        if not observed_versions(run, plan):
+            comparable = valid = False
         evidence = plan["evidence"]
         totals[evidence] += 1
         if not all(run.get(field) for field in CONTROLS):
@@ -155,7 +170,7 @@ def summarize_runs(runs: list[Doc]) -> Doc:
         if route:
             pairs[harness, case][variant] = run
 
-    comparable = bool(pairs) and unique and same_candidate
+    comparable = comparable and bool(pairs)
     for pair in pairs.values():
         if set(pair) != {"direct", "routed"}:
             comparable = valid = False

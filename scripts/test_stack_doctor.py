@@ -153,6 +153,14 @@ class DoctorTests(unittest.TestCase):
         after = next(u for u in update["next_receipt"]["skills"] if u["name"] == CONTENT)
         self.assertEqual(after, units[CONTENT])
 
+    def test_legacy_content_without_baseline_uses_original_inventory(self):
+        from stack_selection import HISTORICAL
+
+        with mock.patch.object(doctor, "ROOT", self.home):
+            plan = doctor.plan_migration(self.target, load_manifest())
+        self.assertEqual(plan["conflicts"], [])
+        self.assertEqual(plan["next_receipt"]["preserved_legacy"], sorted(HISTORICAL))
+
     def test_legacy_content_retains_all_originals(self):
         skill = self.target / CONTENT / "SKILL.md"
         clean = skill.read_bytes()

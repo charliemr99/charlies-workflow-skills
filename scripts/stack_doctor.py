@@ -302,8 +302,9 @@ def _historical_names() -> set[str]:
     inventory = ROOT / "evals/stack-baseline.json"
     if inventory.is_file():
         return set(json.loads(inventory.read_text(encoding="utf-8"))["legacy_names"])
-    # The original checkout predates the baseline and contains only engineering.
-    return {entry["name"] for entry in load_manifest()["skills"]}
+    from stack_selection import HISTORICAL
+
+    return set(HISTORICAL)
 
 
 def _upgrade(receipt: Doc, manifest: Doc, installed: Doc) -> Doc:
