@@ -291,7 +291,8 @@ def catalog_digest(entry: Doc) -> str:
     return hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
 
 
-def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], harness: str) -> Doc:
+def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], harness: str,
+                 prior: Doc | None = None) -> Doc:
     other_roots = [Path.home() / (".claude" if harness == "claude" else ".agents") / "skills"]
     if harness == "codex":
         other_roots.append(Path.home() / ".codex/skills")
@@ -310,10 +311,20 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
         extra = {}
         if name == "charlies-mode":
             from stack_mode import ARCHIVE_SHA256, REVISION, stage_mode
-            if entry["resources"] != ["packages/pstack"] or entry["source"]["revision"] != REVISION:
-                raise PackageError("Mode resource revision mismatch")
+            if (entry["resources"] != ["packages/pstack"]
+                    or entry["source"].get("revision") != REVISION
+                    or entry["source"].get("archive_sha256") != ARCHIVE_SHA256):
+                raise PackageError("Mode resource build mismatch")
+            previous = _entry_map(prior).get(name) if prior else None
+            pinned = None
+            if previous and previous["source"] == entry["source"]:
+                pinned = previous.get("mode_root")
+                if not isinstance(pinned, str) or previous.get("archive_sha256") != ARCHIVE_SHA256:
+                    raise PackageError("Invalid Mode receipt identity")
+            private = stack_state.mode_root(target, REVISION, ARCHIVE_SHA256, pinned=pinned)
             stage_mode(staged, ROOT)
             extra["archive_sha256"] = ARCHIVE_SHA256
+            extra["mode_root"] = str(private)
         if name == "charlies-stack":
             index = staged / "references/catalog.json"
             pinned = {
@@ -468,7 +479,7 @@ def _change(args: argparse.Namespace, command: str) -> int:
                     ):
                         raise PackageError(f"{name}: missing explicit policy in agents/openai.yaml")
                 _check_external(target, entry)
-            request["units"] = _stage_units(target, staging, entries, plan["stage"], harness)
+            request["units"] = _stage_units(target, staging, entries, plan["stage"], harness, receipt)
             plan = plan_change(manifest, receipt, request)
         if plan["affected_consumers"]:
             print("affected consumers: " + ", ".join(plan["affected_consumers"]))

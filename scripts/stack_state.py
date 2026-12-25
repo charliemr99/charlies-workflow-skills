@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,6 +24,70 @@ from typing import Any, Iterator
 Doc = dict[str, Any]
 Fingerprint = tuple[str, str]
 STATE = ".charlies-workflow-skills"
+
+
+def _ignored_mode_storage(repo: Path, base: Path) -> bool:
+    # An ignored directory can still contain previously tracked files.
+    relative = "./" + base.relative_to(repo).as_posix() + "/"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    git = ["git", "-C", str(repo)]
+    ignored = subprocess.run([*git, "check-ignore", "-q", "--", relative], env=env)
+    if ignored.returncode == 1:
+        return False
+    if ignored.returncode:
+        raise ValueError("Cannot verify Mode storage ignore rules")
+    tracked = subprocess.run([*git, "--literal-pathspecs", "ls-files", "-z", "--", relative],
+                             env=env, stdout=subprocess.PIPE)
+    if tracked.returncode or tracked.stdout:
+        raise ValueError("Cannot verify untracked Mode storage")
+    return True
+
+
+def mode_root(target: Path, revision: str, archive_sha256: str, *, pinned: str | None = None) -> Path:
+    """Select a private sibling, or step outside each non-ignoring Git project."""
+    if (not re.fullmatch("[a-f0-9]{40}", revision)
+            or not re.fullmatch("[a-f0-9]{64}", archive_sha256)):
+        raise ValueError("Invalid Mode build identity")
+    if not target.name or target.resolve() != target:
+        raise ValueError("Expected canonical Mode target")
+    key = hashlib.sha256(os.fsencode(target)).hexdigest()
+    suffix = Path(key) / revision / archive_sha256 / "pstack"
+    base = target.parent / ".charlies-mode"
+    if base.is_symlink() or target.is_relative_to(base):
+        raise ValueError("Unsafe Mode sibling")
+    for repo in target.parents:
+        if _mode(repo / ".git") is None:
+            continue
+        fallback = repo.parent / ".charlies-mode"
+        # A new ignore rule must not move a previously pinned fallback.
+        if pinned == str(fallback / suffix) or not _ignored_mode_storage(repo, base):
+            if repo == repo.parent or target.is_relative_to(fallback):
+                raise ValueError("No private Mode location")
+            base = fallback
+    root = base / suffix
+    if pinned is not None and pinned != str(root):
+        raise ValueError("Mode storage differs from receipt")
+    mode_directory(root, root, create=False)
+    return root
+
+
+def mode_directory(root: Path, path: Path, *, create: bool = True) -> None:
+    """Check from .charlies-mode down, never descending through a link."""
+    base = root.parents[3]  # .charlies-mode/<target>/<revision>/<archive>/pstack
+    current = base.parent
+    for part in path.relative_to(current).parts:
+        current /= part
+        if create:
+            current.mkdir(mode=0o700, exist_ok=True)
+        try:
+            meta = current.lstat()
+        except FileNotFoundError:
+            if create:
+                raise
+            return
+        if (not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid()
+                or meta.st_mode & 0o077 or _mode(current / ".git") is not None):
+            raise ValueError("Unsafe Mode storage directory")
 
 
 def tree_digest(path: Path) -> str:

@@ -537,7 +537,8 @@
         "repository": "https://github.com/cursor/plugins",
         "commit": "2776ddd2355d6d6c8747d3964600f28daf62f049",
         "path": "pstack",
-        "revision": "dfb45595d31ea5ab77164703fce60982b64c6ecb"
+        "revision": "dfb45595d31ea5ab77164703fce60982b64c6ecb",
+        "archive_sha256": "078c59df4abf92b9159e45fee99b0e40c5ea29b77a5b6cb413060a208eabb374"
       },
       "notes": "Private Mode adaptation. See packages/pstack/PROVENANCE.md and LICENSE; stage with stack_mode.stage_mode before hashing."
     },
