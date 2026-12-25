@@ -22,6 +22,17 @@ for exclusions. Use the bare name with `--workflow`.
 - `charlies-social-publishing`: prepare a reviewed master for distribution
   on Codex. Confirm the exact batch separately. Stack evaluations only simulate it.
 
+For example, preview a standalone content install or add the router with
+editorial helpers. Run one command from the checkout, inspect the proposed
+changes, then repeat without `--dry-run`.
+
+```bash
+./scripts/install.sh --scope project --project-dir ../my-project --harness codex \
+  --workflow charlies-content-workflow --dry-run
+./scripts/install.sh --scope project --project-dir ../my-project --harness codex \
+  --profile creator --dry-run
+```
+
 ## Engineering Workflow
 
 `charlies-workflow` is an explicit-only router:
@@ -79,6 +90,9 @@ installer targets, not measured behavior. See [compatibility](docs/compatibility
 for evidence by harness. Charlie's Stack is not release-ready.
 
 ## Install
+
+Use Bash and Python 3.11+ on macOS or Linux. The installer uses only the
+standard library. Installing a workflow does not install its optional tools.
 
 Clone the package:
 
@@ -141,7 +155,9 @@ Review exclusions before applying.
 Every successful install writes a receipt under
 `<skills-root>/.charlies-workflow-skills/receipt.json`. With a v2 receipt,
 add selections incrementally; repeating the same install is a no-op.
-An unowned copy requires explicit replacement with `--force` and a backup.
+To replace an unowned copy, name that unit explicitly with `--skill NAME`
+and preview `--force`. A workflow or profile does not authorize overwriting
+its dependencies. The installer backs up approved replacements.
 Each installed skill also carries package license, third-party notice, and
 manifest provenance files so selective copies remain self-describing.
 
@@ -193,6 +209,16 @@ the router is optional. For example, use `$charlies-workflow` in Codex or
 discovery in the intended project first.
 
 ```text
+$charlies-stack Fix the registration flow and then prepare a short video demo.
+$charlies-content-workflow Research a benchmark Reel. Stop at the shot list.
+/tatirous-content-workflow Edit the supplied takes into an editable Studio project.
+```
+
+Stack selects only verified installed entries. If the next workflow is
+missing, it explains what to install and stops. A finished video does not
+authorize an upload. Publishing in this package is a local simulation.
+
+```text
 $charlies-workflow Add team invitations to this existing application.
 ```
 
@@ -234,6 +260,12 @@ See [compatibility and evidence boundaries](docs/compatibility.md) for harness
 roots, invocation policy, Hallmark network behavior, and current proof status.
 
 ## Validate
+
+For repository checks use Git, uv/uvx, Python 3.11+, FFprobe and FFmpeg
+with `drawtext` and `libx264`. These checks don't require model access.
+The separate Studio render needs Node 22+, a local HyperFrames CLI and
+Chrome. Set `HYPERFRAMES_CLI` and `HYPERFRAMES_BROWSER_PATH` if the tools
+aren't on PATH. See the [release checklist](docs/release-checklist.md).
 
 ```bash
 uv run --with pyyaml ./scripts/validate.sh

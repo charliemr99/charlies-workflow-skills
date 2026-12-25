@@ -19,8 +19,8 @@ the package defaults to the current shared `.agents/skills` root.
 
 ## Stack Release Targets
 
-These are **required checks, not results**. Stack is pending integration and
-live verification. No current direct/routed comparison is claimed.
+These are **required checks, not results**. Live verification is pending.
+No current direct/routed model comparison is claimed.
 
 | Entry | Codex | Claude Code | Cursor |
 | --- | --- | --- | --- |
