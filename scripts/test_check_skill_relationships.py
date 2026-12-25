@@ -127,6 +127,25 @@ class SkillRelationshipTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.fixture.close()
 
+    def test_router_catalog_requires_complete_explicit_workflows(self) -> None:
+        relationships = load_relationships()
+        manifest = relationships.load_manifest()
+        for entry in manifest["skills"]:
+            if entry["kind"] != "workflow":
+                continue
+            for change in (
+                {"activation": {"role": "explicit-entry", "implicit": True}},
+                {"routing": {}},
+                {"routing": dict(entry["routing"], outputs=[])},
+                {"routing": dict(entry["routing"], inputs="any")},
+                {"routing": dict(entry["routing"], deliverables=[None])},
+            ):
+                with self.subTest(name=entry["name"], change=change):
+                    changed = [dict(item, **change) if item is entry else item
+                               for item in manifest["skills"]]
+                    with self.assertRaises(AssertionError):
+                        relationships.catalog(dict(manifest, skills=changed))
+
     def test_catalog_keeps_sources_and_installs_distinct(self) -> None:
         relationships = load_relationships()
         self.fixture.add_catalog()

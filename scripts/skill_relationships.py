@@ -99,6 +99,8 @@ def _check_catalog_fields(entry: dict[str, Any]) -> None:
         raise AssertionError(f"{name}: invalid harnesses")
     if not isinstance(entry.get("routing"), dict):
         raise AssertionError(f"{name}: routing must be an object")
+    if kind == "workflow" and activation.get("implicit") is not False:
+        raise AssertionError(f"{name}: explicit-entry requires implicit false")
     for resource in entry["resources"]:
         path = Path(resource)
         if (
@@ -148,6 +150,22 @@ def catalog(manifest: dict[str, Any]) -> dict[str, Any]:
             _check_catalog_fields(entry)
         _check_package_path(entry)
         by_name[name] = entry
+    if "charlies-stack" in by_name:
+        for name, entry in by_name.items():
+            if entry["kind"] != "workflow":
+                continue
+            rule = entry["routing"]
+            if not isinstance(rule.get("maturity"), str) or not rule["maturity"].strip():
+                raise AssertionError(f"{name}: missing routing maturity")
+            for field in ("deliverables", "positive", "negative", "inputs", "outputs",
+                          "limits", "optional_capabilities"):
+                values = rule.get(field)
+                empty_ok = field == "optional_capabilities" or (
+                    field == "deliverables" and name == "charlies-stack"
+                )
+                if (not isinstance(values, list) or (not values and not empty_ok)
+                        or not all(isinstance(v, str) and v.strip() for v in values)):
+                    raise AssertionError(f"{name}: invalid routing {field}")
     return {"entries": by_name}
 
 

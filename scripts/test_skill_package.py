@@ -225,6 +225,7 @@ class SkillPackageTests(unittest.TestCase):
         fixture = PackageFixture()
         self.addCleanup(fixture.close)
         fixture.add_catalog()
+        fixture.entries[1]["routing"] = dict(manifest["skills"][0]["routing"], deliverables=["sample"])
         manifest["skills"].extend(fixture.entries)
         requested = package.HISTORICAL
         resolved = package.plan_change(manifest, None, {
