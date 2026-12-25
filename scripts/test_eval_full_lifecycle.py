@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from skill_relationships import catalog, load_manifest, source_dir
+
 
 MODULE_PATH = Path(__file__).with_name("eval-full-lifecycle.py")
 SPEC = importlib.util.spec_from_file_location("eval_full_lifecycle", MODULE_PATH)
@@ -569,16 +571,10 @@ class EvalFullLifecycleTests(unittest.TestCase):
             self.assertEqual(failures, [])
 
     def test_grounding_documentation_requires_state_before_discovery(self) -> None:
-        skill = (EVAL.ROOT / "skills" / "charlies-workflow" / "SKILL.md").read_text(
-            encoding="utf-8"
-        )
-        action = (
-            EVAL.ROOT
-            / "skills"
-            / "charlies-workflow"
-            / "actions"
-            / "01-ground-and-route.md"
-        ).read_text(encoding="utf-8")
+        entry = catalog(load_manifest(EVAL.ROOT))["entries"]["charlies-workflow"]
+        workflow = source_dir(EVAL.ROOT, entry)
+        skill = (workflow / "SKILL.md").read_text(encoding="utf-8")
+        action = (workflow / "actions/01-ground-and-route.md").read_text(encoding="utf-8")
         self.assertIn(
             "verify parseable JSON with `phase: discovery` before discovery questions or action 02",
             " ".join(skill.split()),

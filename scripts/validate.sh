@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SKILLS_DIR="$ROOT_DIR/skills"
+SKILLS_DIR=""
 PYTHON_BIN="${PYTHON:-python3}"
 CODEX_VALIDATOR="${VALIDATOR:-$ROOT_DIR/scripts/vendor/openai-skill-creator/quick_validate.py}"
 UVX_BIN="${UVX:-uvx}"
@@ -14,7 +14,7 @@ Usage: scripts/validate.sh [options]
 
 Options:
   --skills-dir PATH
-      Directory containing skill folders. Defaults to ./skills.
+      Check a flat installation instead of the checkout's skills/ and workflows/.
   --validator PATH
       Path to the commit-pinned Codex quick_validate.py.
   --python PATH
@@ -60,7 +60,7 @@ if [[ ! -f "$CODEX_VALIDATOR" ]]; then
   echo "Codex validator not found: $CODEX_VALIDATOR" >&2
   exit 1
 fi
-if [[ ! -d "$SKILLS_DIR" ]]; then
+if [[ -n "$SKILLS_DIR" && ! -d "$SKILLS_DIR" ]]; then
   echo "Skills directory not found: $SKILLS_DIR" >&2
   exit 1
 fi
@@ -69,7 +69,7 @@ if ! command -v "$UVX_BIN" >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ "$SKILLS_DIR" == "$ROOT_DIR/skills" ]]; then
+if [[ -z "$SKILLS_DIR" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_skill_relationships.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_skill_package.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_baseline.py"
@@ -80,9 +80,12 @@ if [[ "$SKILLS_DIR" == "$ROOT_DIR/skills" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-skill-relationships.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-lifecycle-proof.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-workflow-contract.py"
+  sources=("$ROOT_DIR/skills"/* "$ROOT_DIR/workflows"/*)
+else
+  sources=("$SKILLS_DIR"/*)
 fi
 
-for skill_dir in "$SKILLS_DIR"/*; do
+for skill_dir in "${sources[@]}"; do
   [[ -d "$skill_dir" ]] || continue
   if [[ ! -f "$skill_dir/SKILL.md" ]]; then
     echo "Skipping non-skill directory: $skill_dir"

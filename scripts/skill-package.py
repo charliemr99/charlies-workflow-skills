@@ -17,15 +17,36 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from skill_relationships import load_manifest, resolve_bundled_closure
+from skill_relationships import (
+    HARNESSES,
+    PUBLIC_ROOTS,
+    SKILL_NAME_PATTERN,
+    catalog,
+    load_manifest,
+    resolve_bundled_closure,
+    source_dir,
+    validate_entry,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS_ROOT = ROOT / "skills"
 PACKAGE_STATE = ".charlies-workflow-skills"
 RECEIPT_NAME = "receipt.json"
-HARNESSES = ("codex", "claude", "cursor")
-SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+LEGACY_SKILLS = (
+    "charlies-workflow",
+    "hallmark",
+    "emil-design-eng",
+    "ui-ux-pro-max",
+    "doc-it",
+    "pr-title-and-description",
+    "playwright",
+    "playwright-interactive",
+    "brainstorming",
+    "writing-plans",
+    "test-driven-development",
+    "using-git-worktrees",
+    "subagent-driven-development",
+)
 DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PACKAGE_DOCUMENTS = {
     "LICENSE": "PACKAGE_LICENSE.txt",
@@ -161,27 +182,18 @@ def adapt_explicit_skill(skill_root: Path, harness: str, implicit: bool) -> None
 def selected_skills(
     manifest: dict[str, Any], requested: list[str] | None
 ) -> tuple[list[str], list[str]]:
-    entries = manifest.get("skills")
-    if not isinstance(entries, list):
-        raise PackageError("manifest skills must be a list")
-    requested_names = requested or [
-        entry["name"]
-        for entry in entries
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-    ]
     try:
+        requested_names = requested
+        if not requested_names:
+            requested_names = (
+                list(LEGACY_SKILLS)
+                if manifest.get("schema_version") == 2
+                else list(catalog(manifest)["entries"])
+            )
         resolved = resolve_bundled_closure(manifest, requested_names)
     except AssertionError as error:
         raise PackageError(str(error)) from error
     return requested_names, resolved
-
-
-def _entry_map(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        entry["name"]: entry
-        for entry in manifest["skills"]
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-    }
 
 
 def _safe_state_roots(target: Path) -> tuple[Path, Path]:
@@ -290,14 +302,14 @@ def install(args: argparse.Namespace) -> int:
     home = Path(os.environ.get("HOME", str(Path.home())))
     target = resolve_target(args, home)
     harness = effective_harness(args)
-    source_root = SKILLS_ROOT.resolve()
-    if target == source_root or source_root in target.parents:
-        raise PackageError(
-            f"{target}: install target may not be inside the source package skills"
-        )
+    for directory in (*PUBLIC_ROOTS, "packages"):
+        if target.resolve().is_relative_to((ROOT / directory).resolve()):
+            raise PackageError(
+                f"{target}: install target may not be inside the source package {directory}"
+            )
     manifest = load_manifest(ROOT)
     requested, resolved = selected_skills(manifest, args.skill)
-    entries = _entry_map(manifest)
+    entries = catalog(manifest)["entries"]
     state_root, backups_root = _safe_state_roots(target)
     receipt_path = state_root / RECEIPT_NAME
 
@@ -308,7 +320,22 @@ def install(args: argparse.Namespace) -> int:
 
     operations: list[tuple[str, Path, Path, bool]] = []
     for name in resolved:
-        source = _safe_skill_path(SKILLS_ROOT, name, "manifest")
+        entry = entries[name]
+        if harness not in entry["harnesses"]:
+            raise PackageError(f"{name}: incompatible with harness {harness}")
+        if manifest.get("schema_version") == 2:
+            source = validate_entry(ROOT, entry)
+            # The legacy receipt cannot track private packages or verify external versions.
+            if entry["resources"]:
+                raise PackageError(f"{name}: private resource installation is not supported")
+            required = entry["dependencies"]["external_required"]
+            if required:
+                versions = ", ".join(
+                    f"{item['name']} {item['version']}" for item in required
+                )
+                raise PackageError(f"{name}: cannot verify required versions: {versions}")
+        else:
+            source = source_dir(ROOT, entry)
         destination = _safe_skill_path(target, name, "manifest")
         if not source.is_dir() or not (source / "SKILL.md").is_file():
             raise PackageError(f"missing source skill: {source}")
@@ -322,6 +349,8 @@ def install(args: argparse.Namespace) -> int:
 
     print(f"target: {target}")
     print(f"harness: {harness}")
+    if not args.skill and manifest.get("schema_version") == 2:
+        print("no selection: installing the 13 legacy skills")
     print(f"resolved skills: {', '.join(resolved)}")
     if args.dry_run:
         for name, _source, destination, exists in operations:

@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,8 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 from unittest import mock
+
+from test_check_skill_relationships import PackageFixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +73,100 @@ class SkillPackageTests(unittest.TestCase):
         self.assertIn("explicit destination", result.stderr)
         self.assertFalse((self.home / ".agents").exists())
         self.assertFalse((self.home / ".claude").exists())
+
+    def test_catalog_install_is_flat_and_adapts_only_the_copy(self) -> None:
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        fixture.entries[1]["resources"] = []
+        fixture.write_manifest(version=2)
+        for document in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            shutil.copyfile(ROOT / document, fixture.root / document)
+        package = load_package_module()
+        target = self.root / "installed"
+        args = [
+            "install", "--target-dir", str(target), "--skill", "sample", "--harness", "claude"
+        ]
+        with mock.patch.object(package, "ROOT", fixture.root), mock.patch.dict(
+            os.environ, HOME=str(self.home)
+        ), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(package.main(args), 0)
+        receipt = json.loads((target / RECEIPT).read_text(encoding="utf-8"))
+        self.assertEqual(receipt["resolved_skills"], ["helper", "sample"])
+        self.assertEqual(
+            set(target.rglob("SKILL.md")),
+            {target / "helper/SKILL.md", target / "sample/SKILL.md"},
+        )
+        flag = "disable-model-invocation: true"
+        self.assertIn(flag, (target / "sample/SKILL.md").read_text(encoding="utf-8"))
+        self.assertNotIn(flag, (target / "helper/SKILL.md").read_text(encoding="utf-8"))
+        source = fixture.root / "workflows/sample/SKILL.md"
+        self.assertNotIn(flag, source.read_text(encoding="utf-8"))
+
+    def test_catalog_rejects_incompatible_dependency_and_unsafe_sources_before_writes(self) -> None:
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        package = load_package_module()
+        target = self.root / "installed"
+        args = ["install", "--target-dir", str(target), "--skill", "sample"]
+        with mock.patch.object(package, "ROOT", fixture.root):
+            fixture.entries[0]["harnesses"] = ["claude"]
+            fixture.write_manifest(version=2)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(package.main(args), 1)
+                self.assertIn("helper", errors.getvalue())
+                self.assertIn("codex", errors.getvalue())
+            fixture.entries[0]["harnesses"] = ["codex"]
+            fixture.write_manifest(version=2)
+            (fixture.root / "workflows/sample/leak").symlink_to(fixture.root / "packages")
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(package.main(args), 1)
+                self.assertIn("symlink", errors.getvalue())
+            self.assertFalse(target.exists())
+
+    def test_catalog_preflight_rejects_missing_or_unmanaged_requirements(self) -> None:
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        package = load_package_module()
+        target = self.root / "installed"
+        args = ["install", "--target-dir", str(target), "--skill", "sample", "--dry-run"]
+        workflow = fixture.entries[1]
+        for field, value, reason in [
+            ("required_resources", ["missing.md"], "missing.md"),
+            ("resources", ["packages/absent"], "packages/absent"),
+            ("resources", ["packages/internal"], "private resource"),
+            ("external_required", [{"name": "tool", "version": "1.0"}], "tool"),
+        ]:
+            with self.subTest(field=field, value=value):
+                workflow["resources"] = []
+                owner = workflow["dependencies"] if field == "external_required" else workflow
+                owner[field] = value
+                fixture.write_manifest(version=2)
+                errors = io.StringIO()
+                with mock.patch.object(package, "ROOT", fixture.root), contextlib.redirect_stderr(
+                    errors
+                ):
+                    self.assertEqual(package.main(args), 1)
+                self.assertIn(reason, errors.getvalue())
+                self.assertFalse(target.exists())
+                owner[field] = []
+
+    def test_default_selection_does_not_expand_as_catalog_grows(self) -> None:
+        package = load_package_module()
+        manifest = package.load_manifest(ROOT)
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        manifest["skills"].extend(fixture.entries)
+        requested, resolved = package.selected_skills(manifest, None)
+        self.assertEqual(len(requested), 13)
+        self.assertEqual(set(resolved), set(requested))
+        self.assertNotIn("sample", resolved)
+        self.assertNotIn("helper", resolved)
 
     def test_project_scope_uses_each_harness_root(self) -> None:
         expectations = {
@@ -676,9 +773,7 @@ class SkillPackageTests(unittest.TestCase):
             dry_run=False,
         )
 
-        with mock.patch.object(package, "ROOT", package_root), mock.patch.object(
-            package, "SKILLS_ROOT", skills_root
-        ):
+        with mock.patch.object(package, "ROOT", package_root):
             with self.assertRaisesRegex(package.PackageError, "source package"):
                 package.install(arguments)
 
@@ -724,9 +819,7 @@ class SkillPackageTests(unittest.TestCase):
             dry_run=True,
         )
 
-        with mock.patch.object(package, "ROOT", package_root), mock.patch.object(
-            package, "SKILLS_ROOT", skills_root
-        ):
+        with mock.patch.object(package, "ROOT", package_root):
             with self.assertRaisesRegex(package.PackageError, "unsafe skill name"):
                 package.install(arguments)
 

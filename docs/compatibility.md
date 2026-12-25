@@ -17,6 +17,29 @@ Codex adapter unless `--harness claude` or `--harness cursor` is supplied.
 Legacy Codex locations remain available through an explicit custom target, but
 the package defaults to the current shared `.agents/skills` root.
 
+## Catalog and Paths
+
+Manifest v2 keeps public workflows and helpers in `skills[]`. Each
+`package_path` is relative to the checkout, not to the upstream `source.path`.
+New workflows live in `workflows/<name>`; helpers live in `skills/<name>`.
+The explicit workflow [charlies-workflow](../skills/charlies-workflow/SKILL.md)
+keeps its historical source directory for pinned consumers. Version 1 manifests
+still resolve from `skills/<name>`. Both layouts install flat at
+`<target>/<name>` with bundled dependencies first. Without a selector, the
+v2 installer selects the original 13 skills, not every new catalog entry.
+
+`required_resources` names files inside a unit. In contrast, `resources`
+identifies private paths under `packages/`, never public skills or bundled
+dependencies. The current 13 units need no private packages or required
+external installations. `dependencies.external_required` records name/version
+pairs; optional dependencies remain separate. The current installer rejects
+selections that require private deployment or external version verification
+before writing. It does not download dependencies.
+
+Default validation checks both public source trees. Use
+`scripts/validate.sh --skills-dir <directory>` for a flat tree of strict
+Agent Skills copies, before any harness-only frontmatter extensions.
+
 ## Invocation Policy
 
 `charlies-workflow` and standalone Hallmark are explicit-only. Codex policy is

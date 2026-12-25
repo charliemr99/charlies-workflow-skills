@@ -11,6 +11,9 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+HARNESSES = ("codex", "claude", "cursor")
+PUBLIC_ROOTS = ("skills", "workflows")
+SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 REFERENCE_LINK_PATTERN = re.compile(
     r"(?m)^[ \t]{0,3}\[[^\]]+\]:[ \t]*(<[^>\n]+>|\S+)"
@@ -43,7 +46,89 @@ def load_manifest(root: Path = ROOT) -> dict[str, Any]:
     return document
 
 
-def _skill_entries(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _legacy_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    activation = entry.get("activation", {})
+    workflow = isinstance(activation, dict) and activation.get("role") == "explicit-entry"
+    dependencies = entry.get("dependencies")
+    if isinstance(dependencies, dict):
+        dependencies = {**dependencies, "external_required": []}
+    return {
+        **entry,
+        "kind": "workflow" if workflow else "helper",
+        "package_path": f"skills/{entry['name']}",
+        "harnesses": list(HARNESSES),
+        "capabilities": [],
+        "resources": [],
+        "routing": {},
+        "dependencies": dependencies,
+    }
+
+
+def _check_package_path(entry: dict[str, Any]) -> str:
+    name = entry["name"]
+    if not isinstance(name, str) or not SKILL_NAME_PATTERN.fullmatch(name):
+        raise AssertionError(f"unsafe skill name: {name}")
+    path = entry.get("package_path", f"skills/{name}")
+    if path not in (f"skills/{name}", f"workflows/{name}"):
+        raise AssertionError(f"{name}: invalid package_path: {path}")
+    if entry.get("kind") == "helper" and path.startswith("workflows/"):
+        raise AssertionError(f"{name}: invalid package_path for helper")
+    return path
+
+
+def _check_catalog_fields(entry: dict[str, Any]) -> None:
+    name = entry["name"]
+    kind = entry.get("kind")
+    if kind not in ("workflow", "helper"):
+        raise AssertionError(f"{name}: invalid public kind")
+    activation = entry.get("activation")
+    if not isinstance(activation, dict) or (
+        (activation.get("role") == "explicit-entry") != (kind == "workflow")
+    ):
+        raise AssertionError(f"{name}: activation role does not match kind")
+    if "package_path" not in entry:
+        raise AssertionError(f"{name}: missing package_path")
+    for field in ("harnesses", "capabilities", "resources"):
+        values = entry.get(field)
+        if not isinstance(values, list) or not all(
+            isinstance(value, str) and value.strip() for value in values
+        ):
+            raise AssertionError(f"{name}: {field} must be a list of strings")
+    harnesses = entry["harnesses"]
+    if not harnesses or set(harnesses).difference(HARNESSES):
+        raise AssertionError(f"{name}: invalid harnesses")
+    if not isinstance(entry.get("routing"), dict):
+        raise AssertionError(f"{name}: routing must be an object")
+    for resource in entry["resources"]:
+        path = Path(resource)
+        if (
+            len(path.parts) < 2
+            or path.parts[0] != "packages"
+            or ".." in path.parts
+            or path.as_posix() != resource
+            or "\\" in resource
+        ):
+            raise AssertionError(f"{name}: invalid private resource: {resource}")
+    dependencies = entry.get("dependencies")
+    if not isinstance(dependencies, dict):
+        raise AssertionError(f"{name}: dependencies must be an object")
+    required = dependencies.get("external_required")
+    if not isinstance(required, list) or not all(
+        isinstance(item, dict)
+        and all(
+            isinstance(item.get(key), str) and item[key].strip()
+            for key in ("name", "version")
+        )
+        for item in required
+    ):
+        raise AssertionError(f"{name}: external_required needs name and version")
+
+
+def catalog(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Index public units without using upstream paths as local sources."""
+    version = manifest.get("schema_version", 1)
+    if type(version) is not int or version not in (1, 2):
+        raise AssertionError("manifest schema_version must be 1 or 2")
     entries = manifest.get("skills")
     if not isinstance(entries, list):
         raise AssertionError("manifest skills must be a list")
@@ -54,14 +139,45 @@ def _skill_entries(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
         name = entry["name"]
         if name in by_name:
             raise AssertionError(f"duplicate manifest skill: {name}")
+        if version == 1:
+            entry = _legacy_entry(entry)
+        else:
+            _check_catalog_fields(entry)
+        _check_package_path(entry)
         by_name[name] = entry
-    return by_name
+    return {"entries": by_name}
+
+
+def _checked_source(root: Path, relative: str) -> Path:
+    # A symlink safe in the checkout can escape after copying to a flat target.
+    path = root
+    parts = Path(relative).parts
+    for part in parts:
+        path = path / part
+        if path.is_symlink():
+            raise AssertionError(f"source may not be a symlink: {path}")
+    if path.is_dir():
+        for child in path.rglob("*"):
+            if child.is_symlink():
+                raise AssertionError(f"source may not contain a symlink: {child}")
+            if (
+                parts[0] in PUBLIC_ROOTS
+                and child.name.lower() == "skill.md"
+                and child.parent != path
+            ):
+                raise AssertionError(f"public unit exposes nested SKILL.md: {child}")
+    return path
+
+
+def source_dir(root: Path, entry: dict[str, Any]) -> Path:
+    """Return the checkout directory for a public unit, never its provenance."""
+    return _checked_source(root, _check_package_path(entry))
 
 
 def resolve_bundled_closure(
     manifest: dict[str, Any], requested: Iterable[str]
 ) -> list[str]:
-    by_name = _skill_entries(manifest)
+    by_name = catalog(manifest)["entries"]
     ordered: list[str] = []
     visited: set[str] = set()
     active: set[str] = set()
@@ -103,7 +219,9 @@ def resolve_bundled_closure(
     return ordered
 
 
-def _validate_entry(root: Path, name: str, entry: dict[str, Any]) -> None:
+def validate_entry(root: Path, entry: dict[str, Any]) -> Path:
+    """Validate one catalog unit and return its source before staging."""
+    name = entry["name"]
     required_fields = {
         "category",
         "ownership",
@@ -201,34 +319,46 @@ def _validate_entry(root: Path, name: str, entry: dict[str, Any]) -> None:
         isinstance(resource, str) and resource for resource in resources
     ):
         raise AssertionError(f"{name}: required_resources must be strings")
-    skill_root = root / "skills" / name
+    skill_root = source_dir(root, entry)
+    for resource in entry["resources"]:
+        private = _checked_source(root, resource)
+        if not private.is_file() and not private.is_dir():
+            raise AssertionError(f"{name}: missing private resource: {resource}")
     for resource in resources:
-        resource_path = (skill_root / resource).resolve()
-        try:
-            resource_path.relative_to(skill_root.resolve())
-        except ValueError as error:
+        relative = Path(resource)
+        if relative.is_absolute() or ".." in relative.parts:
             raise AssertionError(
                 f"{name}: required resource escapes skill root: {resource}"
-            ) from error
-        if not resource_path.is_file():
+            )
+        if not (skill_root / relative).is_file():
             raise AssertionError(
                 f"{name}: required resource is missing or not a file: {resource}"
             )
+    return skill_root
 
 
 def validate_manifest_graph(root: Path = ROOT) -> None:
     manifest = load_manifest(root)
-    if manifest.get("schema_version") != 1:
-        raise AssertionError("manifest schema_version must be 1")
+    if "schema_version" not in manifest:
+        raise AssertionError("missing manifest schema_version")
     package_version = manifest.get("package_version")
     if not isinstance(package_version, str) or not PACKAGE_VERSION_PATTERN.fullmatch(
         package_version
     ):
         raise AssertionError("manifest package_version must be semantic x.y.z")
 
-    by_name = _skill_entries(manifest)
-    skills_root = root / "skills"
-    skill_directories = {path.name: path for path in skills_root.iterdir() if path.is_dir()}
+    by_name = catalog(manifest)["entries"]
+    skill_directories = {}
+    for directory in PUBLIC_ROOTS:
+        base = root / directory
+        if base.is_symlink():
+            raise AssertionError(f"source may not be a symlink: {base}")
+        if base.is_dir():
+            for path in base.iterdir():
+                if path.is_symlink():
+                    raise AssertionError(f"source may not be a symlink: {path}")
+                if path.is_dir():
+                    skill_directories[path.relative_to(root).as_posix()] = path
     missing_skill_files = sorted(
         name
         for name, path in skill_directories.items()
@@ -239,7 +369,7 @@ def validate_manifest_graph(root: Path = ROOT) -> None:
             f"skill directories missing SKILL.md: {missing_skill_files}"
         )
     directory_names = set(skill_directories)
-    manifest_names = set(by_name)
+    manifest_names = {entry["package_path"] for entry in by_name.values()}
     if manifest_names != directory_names:
         missing = sorted(directory_names - manifest_names)
         extra = sorted(manifest_names - directory_names)
@@ -248,14 +378,9 @@ def validate_manifest_graph(root: Path = ROOT) -> None:
             f"missing manifest entries={missing}, missing directories={extra}"
         )
 
-    for name, entry in by_name.items():
-        _validate_entry(root, name, entry)
-        for dependency in entry["dependencies"]["bundled"]:
-            if dependency not in by_name:
-                raise AssertionError(
-                    f"{name}: missing bundled dependency {dependency}"
-                )
-        resolve_bundled_closure(manifest, [name])
+    for entry in by_name.values():
+        validate_entry(root, entry)
+    resolve_bundled_closure(manifest, by_name)
 
 
 def _link_target(raw_target: str) -> str:
@@ -268,19 +393,15 @@ def _link_target(raw_target: str) -> str:
 
 
 def validate_markdown_links(root: Path = ROOT) -> None:
-    skills_root = root / "skills"
     resolved_root = root.resolve()
     for markdown in sorted(root.rglob("*.md")):
-        try:
-            relative_to_skills = markdown.relative_to(skills_root)
-        except ValueError:
+        parts = markdown.relative_to(root).parts
+        if len(parts) >= 3 and parts[0] in PUBLIC_ROOTS:
+            boundary = (root / parts[0] / parts[1]).resolve()
+            boundary_label = "skill root"
+        else:
             boundary = resolved_root
             boundary_label = "package root"
-        else:
-            if not relative_to_skills.parts:
-                continue
-            boundary = (skills_root / relative_to_skills.parts[0]).resolve()
-            boundary_label = "skill root"
 
         content = markdown.read_text(encoding="utf-8")
         matches = [
@@ -317,9 +438,9 @@ def validate_activation_policies(root: Path = ROOT) -> None:
         ) from error
 
     manifest = load_manifest(root)
-    for name, entry in _skill_entries(manifest).items():
+    for name, entry in catalog(manifest)["entries"].items():
         expected_implicit = entry["activation"]["implicit"]
-        metadata_path = root / "skills" / name / "agents" / "openai.yaml"
+        metadata_path = source_dir(root, entry) / "agents" / "openai.yaml"
         document: Any = None
         if metadata_path.is_file():
             document = yaml.safe_load(metadata_path.read_text(encoding="utf-8"))
