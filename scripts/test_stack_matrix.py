@@ -225,13 +225,10 @@ class StackMatrix(unittest.TestCase):
         args = ["--harness", "codex", "--target-dir", str(target)]
         fixture = json.loads((ROOT / "evals/fixtures/stack/receipt-v1.json").read_text())
         fixture["target_dir"] = str(target)
-        manifest = load_manifest(ROOT)
-        entries = catalog(manifest)["entries"]
-        # The v1 receipt records the closure, not the old edge. Supply it via
-        # the installed manifest without changing the live checkout's catalog.
-        manifest["package_version"] = fixture["package_version"]
-        manifest["skills"] = [entries[n] for n in fixture["resolved_skills"]]
-        entries[CONTENT]["dependencies"]["bundled"] = [DEV]
+        entries = catalog(load_manifest(ROOT))["entries"]
+        manifest = json.loads((ROOT / "evals/fixtures/stack/manifest-v1-content.json").read_text())
+        fixture["package_version"] = manifest["package_version"]
+        self.assertEqual(catalog(manifest)["entries"][CONTENT]["dependencies"]["bundled"], [DEV])
         originals = {}
         for record in fixture["skills"]:
             name = record["name"]
@@ -266,8 +263,9 @@ class StackMatrix(unittest.TestCase):
         self.assertEqual(migrated["requested_skills"], [CONTENT])
         self.assertCountEqual(migrated["preserved_legacy"], LEGACY)
         old = {r["name"]: r for r in migrated["skills"]}
-        self.assertEqual(old[CONTENT]["bundled"], [DEV])
-        self.assertIn(CONTENT, old[DEV]["consumers"])
+        self.assertEqual(old[CONTENT]["bundled"], [])
+        for name in LEGACY:
+            self.assertNotIn(CONTENT, old[name]["consumers"])
         self.assertEqual(trees(target), installed)
         self.assertEqual({r["name"]: r["backup_digest"] for r in migrated["skills"]
                           if r["backup_path"]}, originals)
