@@ -1,14 +1,14 @@
 # Stack source inventory
 
 [The frozen baseline](../evals/stack-baseline.json) describes inputs, not an
-installable catalog. P01 changes no installation selection. The 13 historical
+installable catalog. The 13 historical
 names come from the engineering [manifest](../manifest.json); its license and
 source records and the [notices](../THIRD_PARTY_NOTICES.md) still apply.
 
 | Revision key | Source and decision |
 | --- | --- |
 | `engineering` | `charliemr99/charlies-workflow-skills` at `933954081f4fd8750b4edf79d73b435d52856ae7`. Keep all 13 entries, CLI behavior, validators and contracts. |
-| `content_pr` | Same repository at `73def40a4f8154319ee8e920599af2c5bc306efb`. Port the MIT content contract, checker and tests. The old dependency on engineering remains until common resources are separated. |
+| `content_pr` | Same repository at `73def40a4f8154319ee8e920599af2c5bc306efb`. Adapted the MIT content contract, checker and tests. Content now ships its own copy of the [shared planning contract](../packages/shared/planning.md) without requiring engineering. |
 | `transfer` | `charliemr99/charlies-content-production-skills` at `317aa3596469e6433101f613e7ef627c76ec71c9`. Select reviewed material only, as specified below. |
 | `mode` | Local cursor/plugins Pstack adaptation at `dfb45595d31ea5ab77164703fce60982b64c6ecb`. Preserve MIT notices, record adaptations and keep internal helpers isolated. Do not import installation state or automatic startup behavior. |
 

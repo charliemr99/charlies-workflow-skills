@@ -10,8 +10,8 @@ See [provenance and changes](packages/pstack/PROVENANCE.md) and the
 
 ## Stack source review (inventory only)
 
-The [source inventory](docs/source-inventory.md) records decisions, not new
-vendored files. Paths below refer to the
+The [source inventory](docs/source-inventory.md) distinguishes the input
+trees from the files actually redistributed. Paths below refer to the
 [transfer snapshot](https://github.com/charliemr99/charlies-content-production-skills/tree/317aa3596469e6433101f613e7ef627c76ec71c9)
 and its `THIRD_PARTY_NOTICES.md`. The per-skill mapping is in
 [stack-baseline.json](evals/stack-baseline.json).
@@ -27,12 +27,10 @@ and its `THIRD_PARTY_NOTICES.md`. The per-skill mapping is in
 | charliemr99/charlies-workflow-skills | MIT: `payload/codex-skills/charlies-content-workflow/PACKAGE_LICENSE.txt` and sibling `PACKAGE_THIRD_PARTY_NOTICES.md` match the source package. |
 | Tatirou transfer copy | Maintainer attribution only. No explicit license identified; excluded. |
 
-Before importing any material, preserve the corresponding full license,
-copyright and applicable notices with the installed files, record changes,
-and verify separately licensed assets. The Mode source is a distinct MIT
-adaptation of cursor/plugins Pstack; retain `pstack/LICENSE` and
-`harness/pstack/claude-code/LICENSE` with any future port. Neither that
-adaptation nor the transfer payload is redistributed by this inventory.
+Mode is a separate MIT adaptation of cursor/plugins Pstack. The source
+`pstack/LICENSE` and `harness/pstack/claude-code/LICENSE` are byte-identical;
+the copy in the Mode archive preserves both. No Claude Code adapter from
+that source is included.
 
 ## Media and editorial helpers
 

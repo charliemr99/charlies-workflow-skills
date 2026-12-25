@@ -56,6 +56,13 @@ external installations. `dependencies.external_required` records name/version
 pairs; optional dependencies remain separate. Unresolved requirements
 block installation. The installer does not download dependencies.
 
+Mode installs a verified archive inside its wrapper. On first authorized
+use it materializes private resources and journals in a separate
+`.charlies-mode` directory beside the discovery root or outside an
+unignored Git project. Its location is pinned in the receipt. Removing the
+wrapper preserves these private files. Reinstall the same build at the same
+destination to resume. Never commit or share that state.
+
 Default validation checks both public source trees. Use
 `scripts/validate.sh --skills-dir <directory>` for a flat tree of strict
 Agent Skills copies, before any harness-only frontmatter extensions.
