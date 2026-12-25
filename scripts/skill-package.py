@@ -301,6 +301,9 @@ def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], ha
             raise PackageError(f"missing or unsafe source skill: {source}")
         staged = staging / name
         shutil.copytree(source, staged, symlinks=True)
+        if name == "charlies-stack":
+            index = staged / "references/catalog.json"
+            index.write_text(json.dumps({"entries": entries}, sort_keys=True) + "\n", encoding="utf-8")
         _add_package_documents(staged)
         adapt_explicit_skill(staged, harness, entry["activation"]["implicit"])
         units[name] = {"source_digest": tree_digest(source), "installed_digest": tree_digest(staged)}

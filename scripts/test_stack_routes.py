@@ -166,30 +166,16 @@ class StackRoutes(unittest.TestCase):
         self.install(STACK)
         self.assertEqual(self.ask()["status"], "route")
 
-    def test_base_engineering_install_with_synthetic_router_overlay(self):
+    def test_installed_router_and_engineering(self):
         shutil.rmtree(self.stack)
         self.proof.unlink()
         subprocess.run(
             [sys.executable, str(ROOT / "scripts/skill-package.py"), "install",
-             "--target-dir", str(self.target), "--skill", DEV],
+             "--target-dir", str(self.target), "--workflow", DEV, "--workflow", STACK],
             cwd=self.project, check=True, capture_output=True,
         )
         self.receipt = json.loads(self.proof.read_text())
-        self.receipt["schema_version"] = 2
-        manifest = json.loads((ROOT / "manifest.json").read_text())
-        for entry in manifest["skills"]:
-            name = entry["name"]
-            if name == DEV:
-                self.entries[name]["required_resources"] = entry["required_resources"]
-            elif name in self.entries:
-                continue
-            else:
-                self.entries[name] = {
-                    "kind": "helper", "harnesses": ["codex"], "capabilities": [],
-                    "resources": [], "routing": {}, **entry,
-                }
-            self.entries[name]["dependencies"] = {"external_required": [], **entry["dependencies"]}
-        self.install(STACK)
+        self.assertTrue(self.catalog.is_file())
         self.caps["resolved"][DEV] = str(self.target / DEV)
         self.assertEqual(self.ask()["status"], "route")
         (self.target / "test-driven-development/testing-anti-patterns.md").unlink()

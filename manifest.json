@@ -14,7 +14,30 @@
       "harnesses": ["codex", "claude", "cursor"],
       "capabilities": [],
       "resources": [],
-      "routing": {},
+      "routing": {
+        "deliverables": [
+          "feature",
+          "project"
+        ],
+        "positive": [
+          "Fix a registration form",
+          "Build a proposals MVP"
+        ],
+        "negative": [
+          "Benchmark only for a video"
+        ],
+        "inputs": [
+          "change request or product goal"
+        ],
+        "outputs": [
+          "verified change or MVP milestones"
+        ],
+        "maturity": "stable",
+        "limits": [
+          "Feature Track for changes; Project Track for greenfield work"
+        ],
+        "optional_capabilities": []
+      },
       "category": "workflow",
       "ownership": "greenbyte-authored",
       "license": "MIT",
@@ -322,6 +345,65 @@
       ],
       "source": {"type": "upstream-adapted", "package": "superpowers", "version": "6.1.1"},
       "notes": "Task isolation and review technique is retained; consolidated review and finalization return to Charlie."
+    },
+    {
+      "name": "charlies-stack",
+      "category": "workflow",
+      "kind": "workflow",
+      "package_path": "workflows/charlies-stack",
+      "ownership": "greenbyte-authored",
+      "license": "MIT",
+      "adapted": false,
+      "activation": {
+        "role": "explicit-entry",
+        "implicit": false
+      },
+      "harnesses": [
+        "codex",
+        "claude",
+        "cursor"
+      ],
+      "capabilities": [],
+      "routing": {
+        "deliverables": [],
+        "positive": [
+          "Choose a workflow for an explicit Stack request"
+        ],
+        "negative": [
+          "Implicit activation",
+          "Recursive delegation"
+        ],
+        "inputs": [
+          "goal",
+          "constraints",
+          "installed inventory"
+        ],
+        "outputs": [
+          "verified route or bounded answer"
+        ],
+        "maturity": "experimental",
+        "limits": [
+          "Never install, publish or invoke Stack from a workflow"
+        ],
+        "optional_capabilities": []
+      },
+      "dependencies": {
+        "bundled": [],
+        "external_optional": [],
+        "external_required": []
+      },
+      "required_resources": [
+        "agents/openai.yaml",
+        "scripts/routes.py",
+        "references/handoff.md",
+        "references/routing.json"
+      ],
+      "resources": [],
+      "source": {
+        "type": "repository-owned",
+        "path": "workflows/charlies-stack"
+      },
+      "notes": "Optional explicit-only router. Install references/catalog.json from the full catalog before recording installed_digest."
     }
   ]
 }
