@@ -377,6 +377,25 @@ def _change(args: argparse.Namespace, command: str) -> int:
         if target == root.resolve() or root.resolve() in target.parents:
             raise PackageError(f"{target}: install target may not be inside the source package")
     state, _ = _safe_state_roots(target)
+    if command == "install" and getattr(args, "migrate", False):
+        from stack_doctor import apply_migration, plan_migration
+
+        if args.force or args.skill or args.workflow or args.profile:
+            raise PackageError("--migrate requires a destination without selectors or --force")
+        manifest = load_manifest(ROOT)
+        migration = plan_migration(target, manifest)
+        if migration["conflicts"]:
+            raise PackageError("; ".join(migration["conflicts"]))
+        upgraded = migration["next_receipt"]
+        if args.harness and args.harness != upgraded["harness"]:
+            raise PackageError("requested harness does not match the legacy receipt")
+        print("v1 -> v2; preserved: " + ", ".join(upgraded["preserved_legacy"]))
+        if not args.dry_run:
+            result = apply_migration(target, manifest)
+            if not result["applied"]:
+                raise PackageError("; ".join(result["conflicts"]))
+            print("transaction: " + result["transaction"]["id"])
+        return 0
     if command == "update" and (args.rollback or args.recover):
         if args.dry_run or args.skill or args.workflow or args.profile:
             raise PackageError("rollback/recover cannot be combined with selectors or --dry-run")
@@ -651,6 +670,7 @@ def build_parser() -> argparse.ArgumentParser:
     install_parser = subparsers.add_parser("install")
     add_destination_arguments(install_parser)
     install_parser.add_argument("--force", action="store_true")
+    install_parser.add_argument("--migrate", action="store_true")
     install_parser.set_defaults(handler=install)
 
     update_parser = subparsers.add_parser("update")

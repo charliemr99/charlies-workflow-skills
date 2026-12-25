@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "package": "charlies-workflow-skills",
+  "package_version": "1.1.0",
+  "run_id": "20260101T000000Z-01234567",
+  "installed_at": "2026-01-01T00:00:00+00:00",
+  "target_dir": "${TARGET}",
+  "harness": "codex",
+  "scope": "custom",
+  "requested_skills": [
+    "charlies-content-workflow"
+  ],
+  "resolved_skills": [
+    "writing-plans",
+    "brainstorming",
+    "doc-it",
+    "emil-design-eng",
+    "hallmark",
+    "playwright",
+    "playwright-interactive",
+    "pr-title-and-description",
+    "test-driven-development",
+    "using-git-worktrees",
+    "subagent-driven-development",
+    "ui-ux-pro-max",
+    "charlies-workflow",
+    "charlies-content-workflow"
+  ],
+  "skills": [
+    {
+      "name": "writing-plans",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/writing-plans",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "brainstorming",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/brainstorming",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "doc-it",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/doc-it",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "emil-design-eng",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/emil-design-eng",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "hallmark",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/hallmark",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "playwright",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/playwright",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "playwright-interactive",
+      "action": "replaced",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": ".charlies-workflow-skills/backups/20260101T000000Z-01234567/playwright-interactive",
+      "backup_digest": "${BACKUP}"
+    },
+    {
+      "name": "pr-title-and-description",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    },
+    {
+      "name": "test-driven-development",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    },
+    {
+      "name": "using-git-worktrees",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    },
+    {
+      "name": "subagent-driven-development",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    },
+    {
+      "name": "ui-ux-pro-max",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    },
+    {
+      "name": "charlies-workflow",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    },
+    {
+      "name": "charlies-content-workflow",
+      "action": "created",
+      "source_digest": "${SOURCE}",
+      "installed_digest": "${INSTALLED}",
+      "backup_path": null,
+      "backup_digest": null
+    }
+  ]
+}
