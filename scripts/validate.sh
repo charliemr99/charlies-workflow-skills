@@ -78,6 +78,8 @@ if [[ -z "$SKILLS_DIR" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_selection.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_doctor.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_routes.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_stack.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/eval-stack.py" --check-readme
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_mode.py"
   "$PYTHON_BIN" -B "$ROOT_DIR/packages/pstack/tests/test_run_state.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_publishing.py"

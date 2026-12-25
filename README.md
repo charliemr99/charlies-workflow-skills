@@ -54,6 +54,24 @@ UI work includes a three-viewport quality review.
 | `test-driven-development` | helper | Implicit allowed | codex, claude, cursor | MIT |
 | `using-git-worktrees` | helper | Implicit allowed | codex, claude, cursor | MIT |
 | `subagent-driven-development` | helper | Implicit allowed | codex, claude, cursor | MIT |
+| `charlies-stack` | workflow | Explicit only | codex, claude, cursor | MIT |
+| `charlies-content-workflow` | workflow | Explicit only | codex, claude, cursor | MIT |
+| `charlies-mode` | workflow | Explicit only | codex | MIT |
+| `charlies-social-publishing` | workflow | Explicit only | codex | MIT |
+| `tatirous-content-workflow` | workflow | Explicit only | codex, claude, cursor | MIT |
+| `general-video` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-animation` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-audio` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-cli` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-core` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-creative` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-keyframes` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes-registry` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `hyperframes` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `media-use` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `motion-graphics` | helper | Explicit only | codex, claude, cursor | Apache-2.0 |
+| `viral-captions-and-ctas` | helper | Explicit only | codex, claude, cursor | MIT |
+| `viral-hooks` | helper | Explicit only | codex, claude, cursor | MIT |
 <!-- stack-catalog:end -->
 
 The table comes from [manifest.json](manifest.json). Harnesses here mean
