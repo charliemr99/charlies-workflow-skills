@@ -74,9 +74,16 @@ if [[ -z "$SKILLS_DIR" ]]; then
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_skill_package.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_baseline.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_state.py"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_stack_selection.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_lifecycle_proof.py"
-  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_workflow.py"
-  "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_full_lifecycle.py"
+  # Project installs check for shadowing skills under HOME. Keep fixtures isolated.
+  (
+    fixture_home="$(mktemp -d)"
+    trap 'rm -rf -- "$fixture_home"' EXIT
+    export HOME="$fixture_home"
+    "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_workflow.py"
+    "$PYTHON_BIN" "$ROOT_DIR/scripts/test_eval_full_lifecycle.py"
+  )
   "$PYTHON_BIN" "$ROOT_DIR/scripts/test_check_workflow_contract.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-skill-relationships.py"
   "$PYTHON_BIN" "$ROOT_DIR/scripts/check-lifecycle-proof.py"

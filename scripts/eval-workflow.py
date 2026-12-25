@@ -67,9 +67,10 @@ def load_cases() -> list[dict[str, Any]]:
     return cases
 
 
-def run_checked(command: list[str], cwd: Path) -> None:
+def run_checked(command: list[str], cwd: Path, *, home: Path | None = None) -> None:
     subprocess.run(
         command,
+        env={**os.environ, "HOME": str(home)} if home else None,
         cwd=cwd,
         check=True,
         stdout=subprocess.DEVNULL,
@@ -98,6 +99,7 @@ def install_workflow(workspace: Path, harness: str) -> None:
             "charlies-workflow",
         ],
         ROOT,
+        home=workspace / ".isolated-home",
     )
 
 

@@ -30,7 +30,9 @@ jobs:
 
       - name: Check authored formats
         run: |
-          bash -n scripts/install.sh scripts/uninstall.sh scripts/validate.sh
+          for script in scripts/{install,update,uninstall,validate}.sh; do
+            bash -n "$script"
+          done
           python -m json.tool manifest.json >/dev/null
           python -m json.tool evals/charlies-workflow-cases.json >/dev/null
           python -m json.tool evals/deterministic-lifecycle.json >/dev/null
@@ -54,8 +56,13 @@ jobs:
           project_target="$project/.agents/skills"
           test -f "$project_target/.charlies-workflow-skills/receipt.json"
           ./scripts/validate.sh --skills-dir "$project_target"
+          ./scripts/update.sh --scope project --project-dir "$project" \
+            --harness codex --workflow charlies-workflow --dry-run
           ./scripts/uninstall.sh --scope project --project-dir "$project" \
             --harness codex
+          test -f "$project_target/charlies-workflow/SKILL.md"
+          ./scripts/uninstall.sh --scope project --project-dir "$project" \
+            --harness codex --all
           test ! -e "$project_target/charlies-workflow"
           test ! -e "$project_target/.charlies-workflow-skills/receipt.json"
 
@@ -66,5 +73,7 @@ jobs:
           grep -q '^disable-model-invocation: true$' \
             "$user_target/charlies-workflow/SKILL.md"
           HOME="$user_home" ./scripts/uninstall.sh --scope user --harness claude
+          test -f "$user_target/charlies-workflow/SKILL.md"
+          HOME="$user_home" ./scripts/uninstall.sh --scope user --harness claude --all
           test ! -e "$user_target/charlies-workflow"
           test ! -e "$user_target/.charlies-workflow-skills/receipt.json"

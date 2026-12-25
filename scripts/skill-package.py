@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Install and uninstall the bundled skills with receipts and safe rollback."""
+"""Install, update and uninstall the bundled skills with receipts and safe rollback."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import shutil
-import stat
 import sys
 import tempfile
 import uuid
@@ -17,36 +15,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from skill_relationships import (
-    HARNESSES,
-    PUBLIC_ROOTS,
-    SKILL_NAME_PATTERN,
-    catalog,
-    load_manifest,
-    resolve_bundled_closure,
-    source_dir,
-    validate_entry,
-)
+import stack_state
+from skill_relationships import catalog, load_manifest, validate_entry
+from stack_selection import Doc, HISTORICAL, plan_change
+from stack_state import tree_digest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SKILLS_ROOT = ROOT / "skills"
 PACKAGE_STATE = ".charlies-workflow-skills"
 RECEIPT_NAME = "receipt.json"
-LEGACY_SKILLS = (
-    "charlies-workflow",
-    "hallmark",
-    "emil-design-eng",
-    "ui-ux-pro-max",
-    "doc-it",
-    "pr-title-and-description",
-    "playwright",
-    "playwright-interactive",
-    "brainstorming",
-    "writing-plans",
-    "test-driven-development",
-    "using-git-worktrees",
-    "subagent-driven-development",
-)
+HARNESSES = ("codex", "claude", "cursor")
+SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PACKAGE_DOCUMENTS = {
     "LICENSE": "PACKAGE_LICENSE.txt",
@@ -108,49 +88,6 @@ def resolve_target(args: argparse.Namespace, home: Path) -> Path:
     return base / relative
 
 
-def effective_harness(args: argparse.Namespace) -> str:
-    harness = getattr(args, "harness", None)
-    return harness or "codex"
-
-
-def _hash_bytes(digest: Any, value: bytes) -> None:
-    digest.update(len(value).to_bytes(8, "big"))
-    digest.update(value)
-
-
-def tree_digest(path: Path) -> str:
-    """Hash path names, contents, symlink targets, and executable bits."""
-    if not path_exists(path):
-        raise PackageError(f"cannot digest missing path: {path}")
-
-    digest = hashlib.sha256()
-    items = [path]
-    if path.is_dir() and not path.is_symlink():
-        items.extend(sorted(path.rglob("*"), key=lambda item: item.as_posix()))
-
-    for item in items:
-        relative = "." if item == path else item.relative_to(path).as_posix()
-        metadata = item.lstat()
-        executable = metadata.st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        _hash_bytes(digest, relative.encode("utf-8"))
-        _hash_bytes(digest, f"{executable:o}".encode("ascii"))
-
-        if item.is_symlink():
-            _hash_bytes(digest, b"symlink")
-            _hash_bytes(digest, os.readlink(item).encode("utf-8"))
-        elif item.is_dir():
-            _hash_bytes(digest, b"directory")
-        elif item.is_file():
-            _hash_bytes(digest, b"file")
-            with item.open("rb") as handle:
-                while chunk := handle.read(1024 * 1024):
-                    _hash_bytes(digest, chunk)
-        else:
-            raise PackageError(f"unsupported filesystem entry: {item}")
-
-    return digest.hexdigest()
-
-
 def adapt_explicit_skill(skill_root: Path, harness: str, implicit: bool) -> None:
     if harness not in {"claude", "cursor"} or implicit:
         return
@@ -179,21 +116,12 @@ def adapt_explicit_skill(skill_root: Path, harness: str, implicit: bool) -> None
     skill_file.write_text("".join(lines), encoding="utf-8")
 
 
-def selected_skills(
-    manifest: dict[str, Any], requested: list[str] | None
-) -> tuple[list[str], list[str]]:
-    try:
-        requested_names = requested
-        if not requested_names:
-            requested_names = (
-                list(LEGACY_SKILLS)
-                if manifest.get("schema_version") == 2
-                else list(catalog(manifest)["entries"])
-            )
-        resolved = resolve_bundled_closure(manifest, requested_names)
-    except AssertionError as error:
-        raise PackageError(str(error)) from error
-    return requested_names, resolved
+def _entry_map(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        entry["name"]: entry
+        for entry in manifest["skills"]
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+    }
 
 
 def _safe_state_roots(target: Path) -> tuple[Path, Path]:
@@ -230,7 +158,7 @@ def _safe_backup_path(target: Path, backup_value: str) -> Path:
 
 
 def _safe_skill_path(root: Path, name: str, source: str) -> Path:
-    if not SKILL_NAME_PATTERN.fullmatch(name):
+    if not isinstance(name, str) or not SKILL_NAME_PATTERN.fullmatch(name):
         raise PackageError(f"unsafe skill name in {source}: {name!r}")
     return root / name
 
@@ -298,151 +226,250 @@ def _prune_empty_state_directories(state_root: Path) -> None:
         pass
 
 
-def install(args: argparse.Namespace) -> int:
-    home = Path(os.environ.get("HOME", str(Path.home())))
-    target = resolve_target(args, home)
-    harness = effective_harness(args)
-    for directory in (*PUBLIC_ROOTS, "packages"):
-        if target.resolve().is_relative_to((ROOT / directory).resolve()):
-            raise PackageError(
-                f"{target}: install target may not be inside the source package {directory}"
-            )
-    manifest = load_manifest(ROOT)
-    requested, resolved = selected_skills(manifest, args.skill)
-    entries = catalog(manifest)["entries"]
-    state_root, backups_root = _safe_state_roots(target)
-    receipt_path = state_root / RECEIPT_NAME
+def _profile(name: str) -> Doc:
+    path = _safe_skill_path(ROOT / "profiles", name, "profile").with_suffix(".json")
+    if path.is_symlink() or not path.is_file():
+        raise PackageError(f"unknown profile: {name}")
+    profile = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(profile, dict) or profile.get("name") != name:
+        raise PackageError(f"invalid profile: {name}")
+    for key in ("workflows", "skills"):
+        if not isinstance(profile.get(key), list):
+            raise PackageError(f"{name}: expected a list of {key}")
+        for skill in profile[key]:
+            _safe_skill_path(ROOT, skill, "profile")
+    return profile
 
-    if receipt_path.is_file():
+
+def _request(args: argparse.Namespace, command: str, receipt: Doc | None) -> Doc:
+    skills = args.skill or []
+    workflows = getattr(args, "workflow", None) or []
+    profiles = getattr(args, "profile", None) or []
+    all_units = getattr(args, "all", False)
+    if all_units and (skills or workflows or profiles):
+        raise PackageError("--all cannot be combined with selectors")
+    if not (skills or workflows or profiles or all_units):
+        if command == "install":
+            print("warning: defaulting to the historical 13 skills", file=sys.stderr)
+            skills = HISTORICAL
+        elif command == "update":
+            raise PackageError("update requires --skill, --workflow or --profile")
+        else:
+            print("Preview only. Use --all to uninstall everything.")
+            all_units = True
+            args.dry_run = True
+    return {
+        "command": command, "all": all_units,
+        "harness": args.harness or (receipt or {}).get("harness", "codex"),
+        "skills": skills, "workflows": workflows,
+        "profiles": {name: None if command == "uninstall" else _profile(name)
+                     for name in profiles},
+    }
+
+
+def _check_external(target: Path, entry: Doc) -> None:
+    for requirement in entry["dependencies"].get("external_required", []):
+        name, version = requirement["name"], requirement["version"]
+        root = _safe_skill_path(target, name, "external dependency")
+        metadata = root / "metadata.json"
+        skill = root / "SKILL.md"
+        if (not root.is_symlink() and not metadata.is_symlink() and metadata.is_file()
+                and not skill.is_symlink() and skill.is_file()):
+            data = json.loads(metadata.read_text(encoding="utf-8"))
+            if (isinstance(data, dict) and data.get("name") == name and version
+                    and data.get("version") == version):
+                continue
         raise PackageError(
-            f"{target}: an active package receipt exists; uninstall first"
+            f"{entry['name']}: install external skill {name} version {version} "
+            f"with matching metadata.json in {root} first"
         )
 
-    operations: list[tuple[str, Path, Path, bool]] = []
-    for name in resolved:
-        entry = entries[name]
-        if harness not in entry["harnesses"]:
-            raise PackageError(f"{name}: incompatible with harness {harness}")
-        if manifest.get("schema_version") == 2:
-            source = validate_entry(ROOT, entry)
-            # The legacy receipt cannot track private packages or verify external versions.
-            if entry["resources"]:
-                raise PackageError(f"{name}: private resource installation is not supported")
-            required = entry["dependencies"]["external_required"]
-            if required:
-                versions = ", ".join(
-                    f"{item['name']} {item['version']}" for item in required
-                )
-                raise PackageError(f"{name}: cannot verify required versions: {versions}")
-        else:
-            source = source_dir(ROOT, entry)
-        destination = _safe_skill_path(target, name, "manifest")
-        if not source.is_dir() or not (source / "SKILL.md").is_file():
-            raise PackageError(f"missing source skill: {source}")
-        exists = path_exists(destination)
-        if exists and not args.force:
-            raise PackageError(
-                f"{destination} already exists; rerun with --force or choose "
-                "another destination"
-            )
-        operations.append((name, source, destination, exists))
 
-    print(f"target: {target}")
-    print(f"harness: {harness}")
-    if not args.skill and manifest.get("schema_version") == 2:
-        print("no selection: installing the 13 legacy skills")
-    print(f"resolved skills: {', '.join(resolved)}")
-    if args.dry_run:
-        for name, _source, destination, exists in operations:
-            verb = "would replace" if exists else "would install"
-            print(f"{verb}: {name} -> {destination}")
+def _stage_units(target: Path, staging: Path, entries: Doc, names: list[str], harness: str) -> Doc:
+    other_roots = [Path.home() / (".claude" if harness == "claude" else ".agents") / "skills"]
+    if harness == "codex":
+        other_roots.append(Path.home() / ".codex/skills")
+    units = {}
+    for name in names:
+        entry = entries[name]
+        for root in other_roots:
+            if root.resolve() != target and path_exists(root / name) and entry["kind"] == "workflow":
+                raise PackageError(f"{name}: conflicting installation under {root}; check resolution")
+        source = validate_entry(ROOT, entry)
+        skill = source / "SKILL.md"
+        if source.is_symlink() or not source.is_dir() or skill.is_symlink() or not skill.is_file():
+            raise PackageError(f"missing or unsafe source skill: {source}")
+        staged = staging / name
+        shutil.copytree(source, staged, symlinks=True)
+        _add_package_documents(staged)
+        adapt_explicit_skill(staged, harness, entry["activation"]["implicit"])
+        units[name] = {"source_digest": tree_digest(source), "installed_digest": tree_digest(staged)}
+    return units
+
+
+def _check_receipt(target: Path, receipt: Doc) -> None:
+    if receipt.get("schema_version") != 2:
+        raise PackageError("expected a v2 receipt; migrate or uninstall the legacy package first")
+    if receipt.get("harness") not in HARNESSES:
+        raise PackageError("invalid harness in receipt")
+    names = []
+    for unit in receipt["skills"]:
+        name = unit["name"]
+        _safe_skill_path(target, name, "receipt")
+        names.append(name)
+        for key in ("installed_digest", "source_digest"):
+            if not DIGEST_PATTERN.fullmatch(unit[key]):
+                raise PackageError(f"{name}: invalid {key}")
+        if unit["action"] == "created":
+            if unit["backup_path"] is not None or unit["backup_digest"] is not None:
+                raise PackageError(f"{name}: unexpected backup")
+        elif unit["action"] == "replaced":
+            backup = _safe_backup_path(target, unit["backup_path"])
+            if (backup.parent.parent != target / PACKAGE_STATE / "backups"
+                    or backup.name != name or backup.parent.is_symlink() or backup.is_symlink()
+                    or not backup.is_dir() or tree_digest(backup) != unit["backup_digest"]):
+                raise PackageError(f"{name}: unsafe, missing or modified backup")
+        else:
+            raise PackageError(f"{name}: invalid receipt action")
+    if len(set(names)) != len(names) or names != receipt["resolved_skills"]:
+        raise PackageError("invalid receipt inventory")
+
+
+def _operations(target: Path, staging: Path, plan: Doc, prior: Doc | None,
+                run_id: str, force: bool) -> list[Doc]:
+    old = _entry_map(prior) if prior else {}
+    new = _entry_map(plan["next_receipt"]) if plan["next_receipt"] else {}
+    operations = []
+    for name in set(plan["stage"]) | {op["name"] for op in plan["operations"]}:
+        if name in old:
+            live = target / name
+            if not path_exists(live) or tree_digest(live) != old[name]["installed_digest"]:
+                raise PackageError(f"{name}: locally modified or missing; resolve before continuing")
+    for op in plan["operations"]:
+        name = op["name"]
+        live = target / name
+        backup = None
+        before = old.get(name, {}).get("installed_digest")
+        if name not in old and path_exists(live):
+            if not force:
+                raise PackageError(f"{live} already exists; use --force to replace with backup")
+            if live.is_symlink() or not live.is_dir():
+                raise PackageError(f"{live}: replacement requires a real directory")
+            before = tree_digest(live)
+            backup = f"{PACKAGE_STATE}/backups/{run_id}/{name}"
+            new[name].update(action="replaced", backup_path=backup, backup_digest=before)
+            op["action"] = "replace"
+        if name in new:
+            source = str(staging / name)
+            after = new[name]["installed_digest"]
+        else:
+            original = old[name]["backup_path"]
+            source = str(target / original) if original else None
+            after = old[name]["backup_digest"]
+        operations.append({"name": name, "before_hash": before, "after_hash": after,
+                           "source": source, "backup": backup})
+    return operations
+
+
+def _change(args: argparse.Namespace, command: str) -> int:
+    target = resolve_target(args, Path.home())
+    for root in (ROOT / "skills", ROOT / "workflows", ROOT / "packages"):
+        if target == root.resolve() or root.resolve() in target.parents:
+            raise PackageError(f"{target}: install target may not be inside the source package")
+    state, _ = _safe_state_roots(target)
+    if command == "update" and (args.rollback or args.recover):
+        if args.dry_run or args.skill or args.workflow or args.profile:
+            raise PackageError("rollback/recover cannot be combined with selectors or --dry-run")
+        action = stack_state.rollback if args.rollback else stack_state.recover
+        print(json.dumps(action(target, args.rollback or args.recover)))
         return 0
 
-    target.mkdir(parents=True, exist_ok=True)
-    run_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "-"
-        + uuid.uuid4().hex[:8]
-    )
-    backup_root = backups_root / run_id
-    records: list[dict[str, Any]] = []
-    staging_paths: list[Path] = []
-    installed_destinations: list[Path] = []
-    moved_backups: list[tuple[Path, Path]] = []
+    receipt = None
+    if command != "install" or path_exists(state / RECEIPT_NAME):
+        path, receipt = _load_receipt(target)
+        if command == "uninstall" and receipt.get("schema_version") == 1:
+            if any(getattr(args, key, None) for key in ("skill", "workflow", "profile", "all")):
+                raise PackageError("v1 uninstall does not support selectors")
+            return _uninstall_v1(args, target, path, receipt)
+        _check_receipt(target, receipt)
 
-    try:
-        for name, source, destination, existed in operations:
-            backup: Path | None = None
-            if existed:
-                backup = backup_root / name
-                backup.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(destination), str(backup))
-                moved_backups.append((destination, backup))
+    manifest = load_manifest(ROOT)
+    for name in _entry_map(manifest):
+        _safe_skill_path(target, name, "manifest")
+    entries = catalog(manifest)["entries"]
+    request = _request(args, command, receipt)
+    harness = request["harness"]
+    plan = plan_change(manifest, receipt, request)
+    print(f"target: {target}")
+    print(f"harness: {harness}")
+    if plan["excluded"]:
+        print("excluded: " + ", ".join(plan["excluded"]))
+    with tempfile.TemporaryDirectory() as directory:
+        staging = Path(directory).resolve()
+        if plan["stage"] and not plan["conflicts"]:
+            for name in plan["stage"]:
+                entry = entries[name]
+                source = validate_entry(ROOT, entry)
+                if entry["resources"]:
+                    raise PackageError(f"{name}: unmanaged private resource")
+                if not entry["activation"]["implicit"]:
+                    meta = source / "agents/openai.yaml"
+                    if not meta.is_file() or not re.search(
+                        r"(?m)^policy:\s*\n  allow_implicit_invocation: false\s*$",
+                        meta.read_text(encoding="utf-8")
+                    ):
+                        raise PackageError(f"{name}: missing explicit policy in agents/openai.yaml")
+                _check_external(target, entry)
+            request["units"] = _stage_units(target, staging, entries, plan["stage"], harness)
+            plan = plan_change(manifest, receipt, request)
+        if plan["affected_consumers"]:
+            print("affected consumers: " + ", ".join(plan["affected_consumers"]))
+        if plan["conflicts"]:
+            raise PackageError("; ".join(plan["conflicts"]))
 
-            staging_parent = Path(
-                tempfile.mkdtemp(prefix=f".{name}.install-", dir=target)
+        run_id = uuid.uuid4().hex
+        operations = _operations(target, staging, plan, receipt, run_id, getattr(args, "force", False))
+        following = plan["next_receipt"]
+        print("resolved skills: " + ", ".join((following or {}).get("resolved_skills", [])))
+        for op in plan["operations"]:
+            print(f"would {op['action']}: {op['name']}")
+        if not operations and following == receipt:
+            print("no changes")
+            return 0
+        if args.dry_run:
+            return 0
+        if following:
+            following.update(
+                package_version=manifest["package_version"],
+                installed_at=datetime.now(timezone.utc).isoformat(), run_id=run_id,
+                target_dir=str(target), scope=(receipt or {}).get("scope", args.scope or "custom"),
             )
-            staging_paths.append(staging_parent)
-            staged_skill = staging_parent / name
-            shutil.copytree(source, staged_skill, symlinks=True)
-            _add_package_documents(staged_skill)
-            implicit = entries[name]["activation"]["implicit"]
-            adapt_explicit_skill(staged_skill, harness, implicit)
-            installed_digest = tree_digest(staged_skill)
-            os.replace(staged_skill, destination)
-            installed_destinations.append(destination)
-            staging_parent.rmdir()
-            staging_paths.remove(staging_parent)
-
-            record = {
-                "name": name,
-                "action": "replaced" if existed else "created",
-                "source_digest": tree_digest(source),
-                "installed_digest": installed_digest,
-                "backup_digest": tree_digest(backup) if backup else None,
-                "backup_path": (
-                    backup.relative_to(target).as_posix() if backup else None
-                ),
-            }
-            records.append(record)
-            print(f"installed: {name}")
-
-        receipt = {
-            "schema_version": 1,
-            "package": manifest.get("name"),
-            "package_version": manifest.get("package_version"),
-            "run_id": run_id,
-            "installed_at": datetime.now(timezone.utc).isoformat(),
-            "target_dir": str(target),
-            "harness": harness,
-            "scope": args.scope or "custom",
-            "requested_skills": requested,
-            "resolved_skills": resolved,
-            "skills": records,
-        }
-        _write_json_atomic(receipt_path, receipt)
-    except Exception:
-        for destination in reversed(installed_destinations):
-            if path_exists(destination):
-                remove_path(destination)
-        for destination, backup in reversed(moved_backups):
-            if path_exists(destination):
-                remove_path(destination)
-            if path_exists(backup):
-                shutil.move(str(backup), str(destination))
-        for staging in staging_paths:
-            if path_exists(staging):
-                remove_path(staging)
-        _prune_empty_state_directories(state_root)
-        raise
-
-    print(f"receipt: {receipt_path}")
+        print(f"transaction: {run_id}", flush=True)
+        stack_state.apply_transaction(target, {
+            "id": run_id, "operations": operations,
+            "prior_receipt": receipt, "next_receipt": following,
+        })
+    print(f"committed: {run_id}")
     return 0
+
+
+def install(args: argparse.Namespace) -> int:
+    return _change(args, "install")
+
+
+def uninstall(args: argparse.Namespace) -> int:
+    return _change(args, "uninstall")
+
+
+def update(args: argparse.Namespace) -> int:
+    return _change(args, "update")
 
 
 def _load_receipt(target: Path) -> tuple[Path, dict[str, Any]]:
     state_root, _backups_root = _safe_state_roots(target)
     receipt_path = state_root / RECEIPT_NAME
+    if receipt_path.is_symlink():
+        raise PackageError("receipt may not be a symlink")
     if not receipt_path.is_file():
         raise PackageError(f"{target}: no active package receipt")
     try:
@@ -459,10 +486,7 @@ def _load_receipt(target: Path) -> tuple[Path, dict[str, Any]]:
     return receipt_path, receipt
 
 
-def uninstall(args: argparse.Namespace) -> int:
-    home = Path(os.environ.get("HOME", str(Path.home())))
-    target = resolve_target(args, home)
-    receipt_path, receipt = _load_receipt(target)
+def _uninstall_v1(args: argparse.Namespace, target: Path, receipt_path: Path, receipt: Doc) -> int:
     classifications: list[tuple[dict[str, Any], str, Path | None]] = []
     seen_names: set[str] = set()
     migrated_legacy_digests = False
@@ -610,7 +634,7 @@ def uninstall(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Install or uninstall Charlie's workflow skill package."
+        description="Install, update or uninstall Charlie's workflow skill package."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -619,17 +643,26 @@ def build_parser() -> argparse.ArgumentParser:
         subparser.add_argument("--project-dir")
         subparser.add_argument("--target-dir")
         subparser.add_argument("--harness", choices=HARNESSES)
+        subparser.add_argument("--skill", action="append")
+        subparser.add_argument("--workflow", action="append")
+        subparser.add_argument("--profile", action="append")
+        subparser.add_argument("--dry-run", action="store_true")
 
     install_parser = subparsers.add_parser("install")
     add_destination_arguments(install_parser)
-    install_parser.add_argument("--skill", action="append")
     install_parser.add_argument("--force", action="store_true")
-    install_parser.add_argument("--dry-run", action="store_true")
     install_parser.set_defaults(handler=install)
 
-    uninstall_parser = subparsers.add_parser("uninstall")
+    update_parser = subparsers.add_parser("update")
+    add_destination_arguments(update_parser)
+    recovery = update_parser.add_mutually_exclusive_group()
+    recovery.add_argument("--rollback", metavar="ID")
+    recovery.add_argument("--recover", metavar="ID")
+    update_parser.set_defaults(handler=update)
+
+    uninstall_parser = subparsers.add_parser("uninstall", allow_abbrev=False)
     add_destination_arguments(uninstall_parser)
-    uninstall_parser.add_argument("--dry-run", action="store_true")
+    uninstall_parser.add_argument("--all", action="store_true")
     uninstall_parser.set_defaults(handler=uninstall)
     return parser
 
@@ -639,8 +672,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.handler(args)
-    except (AssertionError, OSError, PackageError) as error:
+    except (AssertionError, OSError, ValueError, PackageError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except (KeyError, TypeError, AttributeError) as error:
+        print(f"error: invalid package metadata or receipt: {error}", file=sys.stderr)
         return 1
 
 

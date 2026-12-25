@@ -126,7 +126,7 @@ def _check_catalog_fields(entry: dict[str, Any]) -> None:
 
 def catalog(manifest: dict[str, Any]) -> dict[str, Any]:
     """Index public units without using upstream paths as local sources."""
-    version = manifest.get("schema_version", 1)
+    version = manifest.get("schema_version")
     if type(version) is not int or version not in (1, 2):
         raise AssertionError("manifest schema_version must be 1 or 2")
     entries = manifest.get("skills")
@@ -140,6 +140,9 @@ def catalog(manifest: dict[str, Any]) -> dict[str, Any]:
         if name in by_name:
             raise AssertionError(f"duplicate manifest skill: {name}")
         if version == 1:
+            fields = {"kind", "package_path", "harnesses", "capabilities", "routing", "resources"}
+            if fields.intersection(entry) or "external_required" in entry.get("dependencies", {}):
+                raise AssertionError(f"{name}: v2 constraints require schema_version 2")
             entry = _legacy_entry(entry)
         else:
             _check_catalog_fields(entry)

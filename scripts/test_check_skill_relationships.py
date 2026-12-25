@@ -214,6 +214,17 @@ class SkillRelationshipTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "nested SKILL.md"):
             relationships.validate_manifest_graph(self.fixture.root)
 
+    def test_no_silent_policy_downgrade(self):
+        self.fixture.add_catalog()
+        relationships = load_relationships()
+        manifest = relationships.load_manifest(self.fixture.root)
+        manifest.pop("schema_version")
+        with self.assertRaisesRegex(AssertionError, "schema_version"):
+            relationships.catalog(manifest)
+        manifest["schema_version"] = 1
+        with self.assertRaisesRegex(AssertionError, "v2"):
+            relationships.catalog(manifest)
+
     def test_catalog_normalizes_legacy_entries_without_mutating_manifest(self) -> None:
         relationships = load_relationships()
         self.fixture.add_skill("alpha")
