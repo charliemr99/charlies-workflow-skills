@@ -56,6 +56,12 @@ def resolve_target(args: argparse.Namespace, home: Path) -> Path:
     scope = getattr(args, "scope", None)
     project_value = getattr(args, "project_dir", None)
     harness = getattr(args, "harness", None)
+    if (ROOT / "CODEX_ONLY").is_file():
+        if harness and harness != "codex":
+            raise PackageError("This distribution supports Codex only")
+        if target_value and not harness:
+            # Do not inherit a different adapter from a custom target's receipt.
+            args.harness = "codex"
 
     if target_value:
         if scope or project_value:
@@ -452,6 +458,8 @@ def _change(args: argparse.Namespace, command: str) -> int:
     if command != "install" or path_exists(state / RECEIPT_NAME):
         path, receipt = _load_receipt(target)
         if command == "uninstall" and receipt.get("schema_version") == 1:
+            if args.harness and receipt.get("harness", "codex") != args.harness:
+                raise PackageError("requested harness does not match the legacy receipt")
             if any(getattr(args, key, None) for key in ("skill", "workflow", "profile", "all")):
                 raise PackageError("v1 uninstall does not support selectors")
             with stack_state.mutation_lock(target):

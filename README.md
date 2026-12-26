@@ -5,7 +5,9 @@
 # Charlie's Stack
 
 **GreenByte Studios** workflows for engineering, content and delivery.
-The package is **Codex-first, portable by the Agent Skills format**.
+The source is **Codex-first, portable by the Agent Skills format**.
+The **v2.0.0 distribution supports Codex only**. Claude Code and Cursor
+adapters remain in source for development, not as supported release targets.
 
 ## Choose an Entry
 
@@ -87,18 +89,22 @@ UI work includes a three-viewport quality review.
 
 The table comes from [manifest.json](manifest.json). Harnesses here mean
 installer targets, not measured behavior. See [compatibility](docs/compatibility.md)
-for evidence by harness. Charlie's Stack is not release-ready.
+for evidence by harness. Full live lifecycle comparisons are pending.
 
 ## Install
 
 Use Bash and Python 3.11+ on macOS or Linux. The installer uses only the
 standard library. Installing a workflow does not install its optional tools.
 
-Clone the package:
+Download `charlies-stack-codex-v2.0.0.tar.gz` and its SHA-256 file from
+[Releases](https://github.com/charliemr99/charlies-stack/releases).
+Verify and extract the Codex archive, then preview all six entries:
 
 ```bash
-git clone https://github.com/charliemr99/charlies-workflow-skills.git
-cd charlies-workflow-skills
+shasum -a 256 -c charlies-stack-codex-v2.0.0.tar.gz.sha256
+tar -xzf charlies-stack-codex-v2.0.0.tar.gz
+cd charlies-stack
+./scripts/install.sh --scope user --harness codex --profile full --dry-run
 ```
 
 ### Project Install
@@ -110,10 +116,6 @@ with one repository:
 # Codex -> /path/to/project/.agents/skills
 ./scripts/install.sh --scope project --project-dir /path/to/project \
   --harness codex --workflow charlies-workflow --dry-run
-
-# Claude Code -> /path/to/project/.claude/skills
-./scripts/install.sh --scope project --project-dir /path/to/project \
-  --harness claude --workflow charlies-workflow --dry-run
 ```
 
 ### User Install
@@ -125,9 +127,7 @@ Use an explicit user install to make the workflow available across projects:
   --skill charlies-workflow --dry-run
 ```
 
-Codex and Cursor user installs use `~/.agents/skills`; Claude Code uses
-`~/.claude/skills`. Keep Codex and Cursor in separate destinations if
-their invocation metadata differs. Remove `--dry-run` only after reviewing
+Codex user installs use `~/.agents/skills`. Remove `--dry-run` only after reviewing
 the target, affected consumers and resolved dependencies.
 
 ### Selective Install
@@ -137,7 +137,7 @@ automatically:
 
 ```bash
 ./scripts/install.sh --scope project --project-dir /path/to/project \
-  --harness cursor --skill hallmark --skill emil-design-eng --dry-run
+  --harness codex --skill hallmark --skill emil-design-eng --dry-run
 ```
 
 Use `--target-dir /explicit/skills/path` for a custom destination. Running
@@ -202,16 +202,13 @@ before retrying a blocked removal.
 
 ## Use
 
-Use `$charlies-stack` in Codex or `/charlies-stack` in Claude Code or Cursor
-where registered. Substitute any supported entry name for direct invocation;
-the router is optional. For example, use `$charlies-workflow` in Codex or
-`/charlies-workflow` in Claude Code or Cursor where registered. Check
-discovery in the intended project first.
+Start a new Codex session in the intended project. Use `$charlies-stack`
+to route a request or invoke an installed entry directly. The router is optional.
 
 ```text
 $charlies-stack Fix the registration flow and then prepare a short video demo.
 $charlies-content-workflow Research a benchmark Reel. Stop at the shot list.
-/tatirous-content-workflow Edit the supplied takes into an editable Studio project.
+$tatirous-content-workflow Edit the supplied takes into an editable Studio project.
 ```
 
 Stack selects only verified installed entries. If the next workflow is
@@ -260,6 +257,10 @@ See [compatibility and evidence boundaries](docs/compatibility.md) for harness
 roots, invocation policy, Hallmark network behavior, and current proof status.
 
 ## Validate
+
+For an installed archive, use `./scripts/doctor.sh --scope user --harness codex`
+or the matching project scope. The development checks below require a source
+checkout: `git clone https://github.com/charliemr99/charlies-stack.git`.
 
 For repository checks use Git, uv/uvx, Python 3.11+, FFprobe and FFmpeg
 with `drawtext` and `libx264`. These checks don't require model access.

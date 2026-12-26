@@ -4,7 +4,10 @@ This package is Codex-first and portable by the Agent Skills format. The source
 skills stay within the strict Agent Skills frontmatter schema; harness-specific
 invocation extensions are added only to installed copies.
 
-## Harness Matrix
+The v2.0.0 archive supports **Codex only**. The following matrix describes
+source adapters, not the archive. The CLI in the archive rejects other targets.
+
+## Source Harness Matrix
 
 | Harness | Project discovery root | User discovery root | Explicit invocation | Installer behavior |
 |---|---|---|---|---|
@@ -17,7 +20,7 @@ Codex adapter unless `--harness claude` or `--harness cursor` is supplied.
 Legacy Codex locations remain available through an explicit custom target, but
 the package defaults to the current shared `.agents/skills` root.
 
-## Stack Release Targets
+## Future Cross-Harness Release Targets
 
 These are **required checks, not results**. Live verification is pending.
 No current direct/routed model comparison is claimed.

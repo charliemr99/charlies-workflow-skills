@@ -1,8 +1,17 @@
 # Cross-Harness E2E Telemetry Report
 
-## Stack: Pending
+## Stack: Codex routing smoke
 
-No live Stack evidence is recorded. The historical engineering results below
+For the Codex-only v2.0.0 distribution, Codex CLI 0.180.0-alpha.5.1
+(`gpt-6.3-astra`, medium) classified the 16 English/Spanish route prompts
+and three negative controls in one tool-free batch using the installed
+instructions and catalog. The installed routing script returned the expected
+owner or non-delegating status for all 19 with fixture capabilities. Excluding
+both engineering workflows requires clarification, not an error. This checks
+intent and policy, not automatic discovery, handoff execution or the full
+live matrix. The media fixture and publication simulations are separate checks.
+
+The historical engineering results below
 are not a Stack baseline pair. `python3 scripts/eval-stack.py --dry-run` prints
 requirements and missing inputs without launching a harness. The labels in
 [the matrix](../evals/stack-harness.json) describe the evidence to collect.

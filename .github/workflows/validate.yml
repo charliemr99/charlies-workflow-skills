@@ -48,6 +48,9 @@ jobs:
       - name: Validate strict sources, package contracts and adapter matrix
         run: ./scripts/validate.sh
 
+      - name: Test the committed Codex distribution in a clean home
+        run: python scripts/test_codex_release.py
+
       - name: Check strict Codex copies and adapted Claude Code metadata
         run: |
           project="$RUNNER_TEMP/project"

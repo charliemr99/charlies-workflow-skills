@@ -1,7 +1,16 @@
 # Stack release checklist
 
-**Blocked.** No integrated Stack release or live comparison is verified.
-Keep missing evidence pending. A dry run is not an approval.
+## Codex-only distribution
+
+Version 2.0.0 targets Codex only. Require the offline gates below, a reviewed
+Codex routing smoke and a successful clean archive test on the release commit.
+Run `python3 scripts/test_codex_release.py`, then
+`bash scripts/package-codex.sh charlies-stack-codex-v2.0.0.tar.gz` from that
+commit (Git 2.38+). Verify the downloaded archive and publish its SHA-256.
+Disclose untested live lifecycles. Do not claim multi-harness certification.
+
+The **cross-harness release remains blocked** pending the authorized evidence
+below. Keep missing evidence pending. A dry run is not an approval.
 
 ## Offline gates
 
@@ -43,7 +52,7 @@ git diff --check
 
 ## Separate rename decision
 
-Only with explicit authorization after all gates pass: verify target name
+Only with explicit authorization after the applicable release gates pass: verify target name
 availability, record repository ID, SHA, tags, releases, open PRs and links,
 and test pinned historical consumers and existing clones. Rename the same
 repository, then verify identity, redirects, fresh clone and clean install.
