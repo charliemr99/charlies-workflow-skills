@@ -1,0 +1,15 @@
+{
+  "name": "full",
+  "workflows": [
+    "charlies-stack",
+    "charlies-workflow",
+    "charlies-mode",
+    "charlies-content-workflow",
+    "tatirous-content-workflow",
+    "charlies-social-publishing"
+  ],
+  "skills": [
+    "viral-hooks",
+    "viral-captions-and-ctas"
+  ]
+}

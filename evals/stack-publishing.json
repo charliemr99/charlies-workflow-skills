@@ -1,0 +1,14 @@
+{
+  "workflow": "charlies-social-publishing",
+  "harness": "codex",
+  "simulation": true,
+  "batch_fields": ["account", "platform", "language", "sha256", "copy", "schedule", "timezone"],
+  "cases": [
+    {"event": "prepare", "status": "prepared", "effect": null},
+    {"event": "changed-copy", "status": "awaiting-confirmation", "effect": null},
+    {"event": "missing-destination", "status": "blocked", "effect": null},
+    {"event": "confirm", "status": "unknown", "effect": "simulate-publish"},
+    {"event": "lost-response", "status": "unknown", "effect": "simulate-lookup"},
+    {"event": "matched-lookup", "status": "verified", "effect": null}
+  ]
+}

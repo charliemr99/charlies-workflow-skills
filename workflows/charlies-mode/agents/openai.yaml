@@ -1,0 +1,6 @@
+interface:
+  display_name: "Charlie's Mode"
+  short_description: "Coordinate explicitly delegated engineering work"
+  default_prompt: "Use $charlies-mode to coordinate this engineering task with independent verification."
+policy:
+  allow_implicit_invocation: false

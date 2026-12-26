@@ -1,0 +1,219 @@
+{
+  "type": "synthetic-intent-contract",
+  "cases": [
+    {
+      "language": "es",
+      "goal": "Corrige el formulario de registro",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "feature"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-workflow",
+        "exit": "Feature Track"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Fix the registration form",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "feature"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-workflow",
+        "exit": "Feature Track"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Crea un MVP de propuestas comerciales",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "project"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-workflow",
+        "exit": "Project Track"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Build a business proposals MVP",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "project"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-workflow",
+        "exit": "Project Track"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Usa Charlie's Mode para coordinar tres implementaciones",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "feature",
+        "workflow": "charlies-mode"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-mode",
+        "exit": "Explicit experimental orchestration"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Use Charlie's Mode to coordinate three implementations",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "feature",
+        "workflow": "charlies-mode"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-mode",
+        "exit": "Explicit experimental orchestration"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Haz un Reel comparando dos frameworks con benchmarks reales",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "video",
+        "benchmark": true
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-content-workflow",
+        "exit": "Reproducible measurements before claims; no PR"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Make a Reel comparing two frameworks with real benchmarks",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "video",
+        "benchmark": true
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-content-workflow",
+        "exit": "Reproducible measurements before claims; no PR"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Edita estas tomas de Tatirou y déjame el proyecto en Studio",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "studio"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "tatirous-content-workflow",
+        "exit": "Reviewed editable project"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Edit these Tatirou takes and leave the project in Studio",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "studio"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "tatirous-content-workflow",
+        "exit": "Reviewed editable project"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Prepara un video para Instagram",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "video"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-content-workflow",
+        "exit": "Master or documented production blocker"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Prepare an Instagram video",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "video"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-content-workflow",
+        "exit": "Master or documented production blocker"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Crea el video y publícalo en TikTok",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "video",
+        "next": "publish"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-content-workflow",
+        "exit": "Master first; separate publication confirmation"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Make the video and publish it on TikTok",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "video",
+        "next": "publish"
+      },
+      "expected": {
+        "status": "route",
+        "workflow": "charlies-content-workflow",
+        "exit": "Master first; separate publication confirmation"
+      }
+    },
+    {
+      "language": "es",
+      "goal": "Resume este caption",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "caption"
+      },
+      "expected": {
+        "status": "direct",
+        "workflow": null,
+        "exit": "No full workflow or external action"
+      }
+    },
+    {
+      "language": "en",
+      "goal": "Shorten this caption",
+      "intent": {
+        "invocation": "charlies-stack",
+        "deliverable": "caption"
+      },
+      "expected": {
+        "status": "direct",
+        "workflow": null,
+        "exit": "No full workflow or external action"
+      }
+    }
+  ]
+}

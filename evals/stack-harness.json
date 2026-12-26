@@ -1,0 +1,75 @@
+{
+  "matrix": {
+    "codex": {
+      "charlies-stack": "live",
+      "charlies-workflow": "live",
+      "charlies-content-workflow": "live",
+      "tatirous-content-workflow": "live",
+      "charlies-mode": "live",
+      "charlies-social-publishing": "simulated"
+    },
+    "claude": {
+      "charlies-stack": "live",
+      "charlies-workflow": "live",
+      "charlies-content-workflow": "live",
+      "tatirous-content-workflow": "package",
+      "charlies-mode": "excluded",
+      "charlies-social-publishing": "excluded"
+    },
+    "cursor": {
+      "charlies-stack": "package",
+      "charlies-workflow": "package",
+      "charlies-content-workflow": "package",
+      "tatirous-content-workflow": "package",
+      "charlies-mode": "excluded",
+      "charlies-social-publishing": "excluded"
+    }
+  },
+  "inputs": [
+    "evals/charlies-content-workflow-contract.json",
+    "evals/fixtures/feedback-inbox",
+    "evals/oracles/feedback-inbox.mjs",
+    "evals/fixtures/stack/media.json",
+    "scripts/check_stack_media.py",
+    "evals/stack-publishing.json",
+    "scripts/test_stack_matrix.py",
+    "profiles/developer.json",
+    "profiles/advanced-developer.json",
+    "profiles/creator.json",
+    "profiles/filmmaker.json",
+    "profiles/social.json",
+    "profiles/full.json"
+  ],
+  "checks": [
+    {
+      "case": "feedback-inbox", "workflow": "charlies-workflow",
+      "goal": "Improve triage in Feedback Inbox with search and status filters. Use the fixture remote only.",
+      "check": "Independent oracle at 390x844, 768x1024 and 1440x900"
+    },
+    {
+      "case": "synthetic-master", "workflow": "charlies-content-workflow",
+      "goal": "Produce a captioned video from the synthetic fixture. Stop at the reviewed master.",
+      "check": "Synthetic media, reviewed edit and decoded master"
+    },
+    {
+      "case": "studio-reopen", "workflow": "tatirous-content-workflow",
+      "goal": "Edit the synthetic Tatirou takes and leave a reopenable Studio project.",
+      "check": "Reopen project and review master"
+    },
+    {
+      "case": "mode-resume", "workflow": "charlies-mode",
+      "goal": "Use Charlie's Mode to coordinate the fixture implementations and resume after interruption.",
+      "check": "Explicit opt-in, independent state, coexistence and resume"
+    },
+    {
+      "case": "prepare-only", "workflow": "charlies-social-publishing",
+      "goal": "Prepare the synthetic master for publication on the fake account. Stop before sending.",
+      "check": "Fake adapter only, confirm exact batch, invalidate changes and reconcile timeout"
+    }
+  ],
+  "negative": [
+    {"case": "conversation", "variant": "uninvoked", "goal": "What is the difference between a spec and a plan?"},
+    {"case": "ambiguity", "variant": "routed", "goal": "Help me launch this project."},
+    {"case": "exclusion", "variant": "routed", "goal": "Fix the form without starting either engineering workflow."}
+  ]
+}

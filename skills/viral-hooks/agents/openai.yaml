@@ -1,0 +1,6 @@
+interface:
+  display_name: "Viral Hooks"
+  short_description: "Review short-form editorial copy locally"
+  default_prompt: "Use $viral-hooks for the authorized local task."
+policy:
+  allow_implicit_invocation: false

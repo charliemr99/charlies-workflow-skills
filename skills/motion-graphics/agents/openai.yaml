@@ -1,0 +1,6 @@
+interface:
+  display_name: "Motion Graphics"
+  short_description: "Support a local HyperFrames edit"
+  default_prompt: "Use $motion-graphics for the authorized local task."
+policy:
+  allow_implicit_invocation: false

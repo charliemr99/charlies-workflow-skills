@@ -8,12 +8,15 @@ from pathlib import Path
 
 import yaml
 
-from skill_relationships import validate_all as validate_skill_relationships
+from skill_relationships import (
+    catalog,
+    load_manifest,
+    source_dir,
+    validate_all as validate_skill_relationships,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CHARLIE = ROOT / "skills" / "charlies-workflow"
-HALLMARK = ROOT / "skills" / "hallmark"
 
 
 def require_text(path: Path, phrases: list[str]) -> None:
@@ -63,6 +66,9 @@ def require_explicit_only(path: Path) -> None:
 
 def main() -> None:
     validate_skill_relationships(ROOT)
+    entries = catalog(load_manifest(ROOT))["entries"]
+    CHARLIE = source_dir(ROOT, entries["charlies-workflow"])
+    HALLMARK = source_dir(ROOT, entries["hallmark"])
 
     charlie_lines = (CHARLIE / "SKILL.md").read_text(encoding="utf-8").splitlines()
     if len(charlie_lines) > 220:
@@ -311,14 +317,7 @@ def main() -> None:
         ],
     )
 
-    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
-    hallmark = next(
-        (skill for skill in manifest["skills"] if skill["name"] == "hallmark"),
-        None,
-    )
-    if hallmark is None:
-        raise AssertionError("manifest.json does not list Hallmark")
-    hallmark_source = hallmark.get("source")
+    hallmark_source = entries["hallmark"].get("source")
     if (
         not isinstance(hallmark_source, dict)
         or hallmark_source.get("commit")

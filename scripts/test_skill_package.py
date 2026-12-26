@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,8 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 from unittest import mock
+
+from test_check_skill_relationships import PackageFixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,9 +45,123 @@ class SkillPackageTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.home = self.root / "home"
         self.home.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(self.home)))
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_validation_rejects_each_broken_bundled_script(self):
+        validator = self.root / "scripts/validate.sh"
+        validator.parent.mkdir()
+        shutil.copyfile(ROOT / "scripts/validate.sh", validator)
+        for source in sorted(ROOT.glob("skills/*/scripts/*.sh")):
+            with self.subTest(script=source.name):
+                script = self.root / source.relative_to(ROOT)
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text("if then\n")
+                result = subprocess.run(
+                    ["bash", validator, "--validator", validator, "--python", "true", "--uvx", "true"],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(script.name, result.stderr)
+                script.write_text("exit 0\n")
+
+    def make_v1_fixture(self, target: Path) -> None:
+        package = load_package_module()
+        records = []
+        for name in ("writing-plans", "brainstorming"):
+            path = target / name
+            backup = target / ".charlies-workflow-skills/backups/legacy" / name
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                path.rename(backup)
+            path.mkdir()
+            (path / "SKILL.md").write_text(name)
+            records.append({
+                "name": name,
+                "action": "replaced" if backup.exists() else "created",
+                "source_digest": package.tree_digest(path),
+                "installed_digest": package.tree_digest(path),
+                "backup_path": str(backup.relative_to(target)) if backup.exists() else None,
+                "backup_digest": package.tree_digest(backup) if backup.exists() else None,
+            })
+        (target / RECEIPT).write_text(json.dumps({
+            "schema_version": 1, "target_dir": str(target.resolve()), "skills": records,
+            "requested_skills": ["brainstorming"],
+            "resolved_skills": [record["name"] for record in records],
+        }))
+
+    def test_v1_selectorless_uninstall_and_no_incremental_adoption(self):
+        target = self.root / "v1"
+        self.make_v1_fixture(target)
+        for args in (("install", "--skill", "doc-it"), ("uninstall", "--skill", "brainstorming")):
+            self.assertNotEqual(self.run_cli(*args, "--target-dir", str(target)).returncode, 0)
+        self.assert_success(self.run_cli("uninstall", "--target-dir", str(target)))
+        self.assertFalse((target / RECEIPT).exists())
+        self.assertFalse((target / "brainstorming").exists())
+
+    def test_v2_defaults_and_selectorless_uninstall_preview(self):
+        target = self.root / "v2"
+        args = ("--target-dir", str(target))
+        result = self.assert_success(self.run_cli("install", *args))
+        self.assertIn("13", result.stderr)
+        before = (target / RECEIPT).read_bytes()
+        receipt = json.loads(before)
+        self.assertEqual(receipt["schema_version"], 2)
+        self.assertEqual(len(receipt["skills"]), 13)
+        preview = self.assert_success(self.run_cli("uninstall", *args))
+        self.assertIn("--all", preview.stdout)
+        self.assertIn("charlies-workflow", preview.stdout)
+        self.assertEqual((target / RECEIPT).read_bytes(), before)
+        self.assertTrue((target / "charlies-workflow").exists())
+
+    def test_v1_uninstall_respects_destination_lock(self):
+        target = self.root / "legacy"
+        self.make_v1_fixture(target)
+        digest = load_package_module().tree_digest
+        before = digest(target)
+        fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            result = self.run_cli("uninstall", "--target-dir", str(target))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(digest(target), before)
+        finally:
+            os.close(fd)
+
+    def test_force_does_not_authorize_defaults_or_workflow_dependencies(self):
+        digest = load_package_module().tree_digest
+        for selector in ((), ("--workflow", "charlies-workflow"), ("--skill", "charlies-workflow")):
+            with self.subTest(selector=selector):
+                target = self.root / (selector[0] if selector else "defaults")
+                manual = target / "brainstorming"
+                manual.mkdir(parents=True)
+                (manual / "original").write_text("mine")
+                before = digest(target)
+                result = self.run_cli("install", "--target-dir", str(target), *selector, "--force")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--skill brainstorming", result.stderr)
+                self.assertEqual(digest(target), before)
+
+    def test_shared_destination_rollback_checks_both_receipt_sides(self):
+        target = self.home / ".agents/skills"
+        args = ("--scope", "user", "--harness", "codex")
+        digest = load_package_module().tree_digest
+        for operation in ("install", "uninstall"):
+            with self.subTest(operation=operation):
+                self.assert_success(self.run_cli("install", *args, "--skill", "hallmark"))
+                if operation == "uninstall":
+                    self.assert_success(self.run_cli("uninstall", *args, "--all"))
+                journal = json.loads((target / RECEIPT).with_name("transaction.json").read_text())
+                before = digest(target)
+                rollback = ("--rollback", journal["id"])
+                result = self.run_cli("update", "--scope", "user", "--harness", "cursor", *rollback)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("harness", result.stderr)
+                self.assertEqual(digest(target), before)
+                self.assert_success(self.run_cli("update", *args, *rollback))
+                self.assertEqual((target / "hallmark/SKILL.md").is_file(), operation == "uninstall")
 
     def run_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()
@@ -70,6 +188,118 @@ class SkillPackageTests(unittest.TestCase):
         self.assertIn("explicit destination", result.stderr)
         self.assertFalse((self.home / ".agents").exists())
         self.assertFalse((self.home / ".claude").exists())
+
+    def test_catalog_install_is_flat_and_adapts_only_the_copy(self) -> None:
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        fixture.entries[1]["resources"] = []
+        fixture.write_manifest(version=2)
+        for document in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            shutil.copyfile(ROOT / document, fixture.root / document)
+        package = load_package_module()
+        target = self.root / "installed"
+        args = [
+            "install", "--target-dir", str(target), "--skill", "sample", "--harness", "claude"
+        ]
+        with mock.patch.object(package, "ROOT", fixture.root), mock.patch.dict(
+            os.environ, HOME=str(self.home)
+        ), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(package.main(args), 0)
+        receipt = json.loads((target / RECEIPT).read_text(encoding="utf-8"))
+        self.assertEqual(receipt["resolved_skills"], ["helper", "sample"])
+        self.assertEqual(
+            set(target.rglob("SKILL.md")),
+            {target / "helper/SKILL.md", target / "sample/SKILL.md"},
+        )
+        flag = "disable-model-invocation: true"
+        self.assertIn(flag, (target / "sample/SKILL.md").read_text(encoding="utf-8"))
+        self.assertNotIn(flag, (target / "helper/SKILL.md").read_text(encoding="utf-8"))
+        source = fixture.root / "workflows/sample/SKILL.md"
+        self.assertNotIn(flag, source.read_text(encoding="utf-8"))
+
+    def test_catalog_rejects_incompatible_dependency_and_unsafe_sources_before_writes(self) -> None:
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        package = load_package_module()
+        target = self.root / "installed"
+        args = ["install", "--target-dir", str(target), "--skill", "sample"]
+        with mock.patch.object(package, "ROOT", fixture.root):
+            fixture.entries[0]["harnesses"] = ["claude"]
+            fixture.write_manifest(version=2)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(package.main(args), 1)
+                self.assertIn("helper", errors.getvalue())
+                self.assertIn("codex", errors.getvalue())
+            fixture.entries[0]["harnesses"] = ["codex"]
+            fixture.write_manifest(version=2)
+            (fixture.root / "workflows/sample/leak").symlink_to(fixture.root / "packages")
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(package.main(args), 1)
+                self.assertIn("symlink", errors.getvalue())
+            self.assertFalse(target.exists())
+
+    def test_catalog_preflight_rejects_missing_or_unmanaged_requirements(self) -> None:
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        package = load_package_module()
+        target = self.root / "installed"
+        args = ["install", "--target-dir", str(target), "--skill", "sample", "--dry-run"]
+        workflow = fixture.entries[1]
+        for field, value, reason in [
+            ("required_resources", ["missing.md"], "missing.md"),
+            ("resources", ["packages/absent"], "packages/absent"),
+            ("resources", ["packages/internal"], "private resource"),
+            ("external_required", [{"name": "tool", "version": "1.0"}], "tool"),
+        ]:
+            with self.subTest(field=field, value=value):
+                workflow["resources"] = []
+                owner = workflow["dependencies"] if field == "external_required" else workflow
+                owner[field] = value
+                fixture.write_manifest(version=2)
+                errors = io.StringIO()
+                with mock.patch.object(package, "ROOT", fixture.root), contextlib.redirect_stderr(
+                    errors
+                ):
+                    self.assertEqual(package.main(args), 1)
+                self.assertIn(reason, errors.getvalue())
+                self.assertFalse(target.exists())
+                owner[field] = []
+
+    def test_explicit_policy_must_be_present_before_install(self):
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        fixture.entries[1]["resources"] = []
+        fixture.write_manifest(version=2)
+        (fixture.root / "workflows/sample/agents/openai.yaml").unlink()
+        package = load_package_module()
+        target = self.root / "installed"
+        with mock.patch.object(package, "ROOT", fixture.root), contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(package.main(["install", "--target-dir", str(target), "--workflow", "sample"]), 1)
+            self.assertIn("openai.yaml", errors.getvalue())
+        self.assertFalse(target.exists())
+
+    def test_default_selection_does_not_expand_as_catalog_grows(self) -> None:
+        package = load_package_module()
+        manifest = package.load_manifest(ROOT)
+        fixture = PackageFixture()
+        self.addCleanup(fixture.close)
+        fixture.add_catalog()
+        fixture.entries[1]["routing"] = dict(manifest["skills"][0]["routing"], deliverables=["sample"])
+        manifest["skills"].extend(fixture.entries)
+        requested = package.HISTORICAL
+        resolved = package.plan_change(manifest, None, {
+            "skills": requested, "command": "install", "harness": "codex"
+        })["stage"]
+        self.assertEqual(len(requested), 13)
+        self.assertEqual(set(resolved), set(requested))
+        self.assertNotIn("sample", resolved)
+        self.assertNotIn("helper", resolved)
 
     def test_project_scope_uses_each_harness_root(self) -> None:
         expectations = {
@@ -259,7 +489,7 @@ class SkillPackageTests(unittest.TestCase):
         self.assertRegex(entry["backup_digest"], r"^[0-9a-f]{64}$")
         self.assertTrue((target / entry["backup_path"] / "user.txt").is_file())
 
-        uninstall = self.run_cli("uninstall", "--target-dir", str(target))
+        uninstall = self.run_cli("uninstall", "--target-dir", str(target), "--all")
         self.assert_success(uninstall)
         self.assertEqual(
             (target / "brainstorming" / "user.txt").read_text(encoding="utf-8"),
@@ -293,7 +523,7 @@ class SkillPackageTests(unittest.TestCase):
         self.assertEqual(marker.read_text(encoding="utf-8"), "original\n")
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_force_restores_preexisting_external_symlink(self) -> None:
+    def test_v2_rejects_external_symlink_and_v1_restores_it(self) -> None:
         target = self.root / "replace-symlink"
         target.mkdir()
         outside = self.root / "outside-skill"
@@ -310,7 +540,9 @@ class SkillPackageTests(unittest.TestCase):
             "brainstorming",
             "--force",
         )
-        self.assert_success(install)
+        self.assertNotEqual(install.returncode, 0)
+        self.assertTrue(destination.is_symlink())
+        self.make_v1_fixture(target)
         self.assertTrue(destination.is_dir())
         self.assertFalse(destination.is_symlink())
 
@@ -333,7 +565,7 @@ class SkillPackageTests(unittest.TestCase):
             )
         )
 
-        uninstall = self.run_cli("uninstall", "--target-dir", str(target))
+        uninstall = self.run_cli("uninstall", "--target-dir", str(target), "--all")
 
         self.assert_success(uninstall)
         self.assertFalse((target / "brainstorming").exists())
@@ -341,15 +573,7 @@ class SkillPackageTests(unittest.TestCase):
 
     def test_uninstall_retains_locally_modified_skill(self) -> None:
         target = self.root / "modified"
-        self.assert_success(
-            self.run_cli(
-                "install",
-                "--target-dir",
-                str(target),
-                "--skill",
-                "brainstorming",
-            )
-        )
+        self.make_v1_fixture(target)
         marker = target / "brainstorming" / "local-change.txt"
         marker.write_text("local\n", encoding="utf-8")
 
@@ -376,16 +600,7 @@ class SkillPackageTests(unittest.TestCase):
         existing.mkdir(parents=True)
         original = existing / "user.txt"
         original.write_text("original\n", encoding="utf-8")
-        self.assert_success(
-            self.run_cli(
-                "install",
-                "--target-dir",
-                str(target),
-                "--skill",
-                "brainstorming",
-                "--force",
-            )
-        )
+        self.make_v1_fixture(target)
         local_change = target / "brainstorming" / "local-change.txt"
         local_change.write_text("local\n", encoding="utf-8")
 
@@ -411,16 +626,7 @@ class SkillPackageTests(unittest.TestCase):
             (existing / "user.txt").write_text(
                 f"original {name}\n", encoding="utf-8"
             )
-        self.assert_success(
-            self.run_cli(
-                "install",
-                "--target-dir",
-                str(target),
-                "--skill",
-                "brainstorming",
-                "--force",
-            )
-        )
+        self.make_v1_fixture(target)
         arguments = argparse.Namespace(
             target_dir=str(target),
             scope=None,
@@ -471,16 +677,7 @@ class SkillPackageTests(unittest.TestCase):
             (existing / "user.txt").write_text(
                 f"original {name}\n", encoding="utf-8"
             )
-        self.assert_success(
-            self.run_cli(
-                "install",
-                "--target-dir",
-                str(target),
-                "--skill",
-                "brainstorming",
-                "--force",
-            )
-        )
+        self.make_v1_fixture(target)
         arguments = argparse.Namespace(
             target_dir=str(target),
             scope=None,
@@ -525,16 +722,7 @@ class SkillPackageTests(unittest.TestCase):
         existing.mkdir(parents=True)
         original = existing / "user.txt"
         original.write_text("original\n", encoding="utf-8")
-        self.assert_success(
-            self.run_cli(
-                "install",
-                "--target-dir",
-                str(target),
-                "--skill",
-                "brainstorming",
-                "--force",
-            )
-        )
+        self.make_v1_fixture(target)
         receipt_path = target / RECEIPT
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
         for entry in receipt["skills"]:
@@ -614,7 +802,7 @@ class SkillPackageTests(unittest.TestCase):
             source_charlie,
         )
 
-    def test_second_install_requires_uninstall_first(self) -> None:
+    def test_second_install_adds_to_the_same_receipt(self) -> None:
         target = self.root / "active"
         self.assert_success(
             self.run_cli(
@@ -635,9 +823,10 @@ class SkillPackageTests(unittest.TestCase):
             "--force",
         )
 
-        self.assertNotEqual(second.returncode, 0)
-        self.assertIn("uninstall first", second.stderr)
-        self.assertFalse((target / "doc-it").exists())
+        self.assert_success(second)
+        receipt = json.loads((target / RECEIPT).read_text())
+        self.assertEqual(set(receipt["requested_skills"]), {"brainstorming", "doc-it"})
+        self.assertTrue((target / "doc-it").exists())
 
     def test_source_directory_cannot_be_an_install_target(self) -> None:
         package = load_package_module()
@@ -676,9 +865,7 @@ class SkillPackageTests(unittest.TestCase):
             dry_run=False,
         )
 
-        with mock.patch.object(package, "ROOT", package_root), mock.patch.object(
-            package, "SKILLS_ROOT", skills_root
-        ):
+        with mock.patch.object(package, "ROOT", package_root):
             with self.assertRaisesRegex(package.PackageError, "source package"):
                 package.install(arguments)
 
@@ -724,9 +911,7 @@ class SkillPackageTests(unittest.TestCase):
             dry_run=True,
         )
 
-        with mock.patch.object(package, "ROOT", package_root), mock.patch.object(
-            package, "SKILLS_ROOT", skills_root
-        ):
+        with mock.patch.object(package, "ROOT", package_root):
             with self.assertRaisesRegex(package.PackageError, "unsafe skill name"):
                 package.install(arguments)
 

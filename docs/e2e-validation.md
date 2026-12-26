@@ -1,6 +1,99 @@
 # Cross-Harness E2E Telemetry Report
 
-This report records the first controlled Charlie's Workflow lifecycle run in
+## Stack: Codex routing smoke
+
+For the Codex-only v2.0.0 distribution, Codex CLI 0.180.0-alpha.5.1
+(`gpt-6.3-astra`, medium) classified the 16 English/Spanish route prompts
+and three negative controls in one tool-free batch using the installed
+instructions and catalog. The installed routing script returned the expected
+owner or non-delegating status for all 19 with fixture capabilities. Excluding
+both engineering workflows requires clarification, not an error. This checks
+intent and policy, not automatic discovery, handoff execution or the full
+live matrix. The media fixture and publication simulations are separate checks.
+
+The historical engineering results below
+are not a Stack baseline pair. `python3 scripts/eval-stack.py --dry-run` prints
+requirements and missing inputs without launching a harness. The labels in
+[the matrix](../evals/stack-harness.json) describe the evidence to collect.
+See the [release checklist](release-checklist.md) before any authorized run.
+
+### Isolated Adapter Contract
+
+Only after approval, set `CHARLIES_STACK_ADAPTER` to an absolute path to a
+trusted executable and pin `CHARLIES_STACK_MODEL` and `CHARLIES_STACK_EFFORT`.
+Use `python3 scripts/eval-stack.py --live --harness codex` or substitute
+`claude`. No adapter is selected by default. The engineering lifecycle CLI
+is **not** a Stack adapter: it can create a real draft PR.
+
+Each invocation receives a new working directory, empty HOME, private TMPDIR
+and system PATH only. This is not an OS sandbox. The adapter must run the
+harness inside an isolated environment with the candidate package, pinned
+tools and synthetic fixtures. Deny host files, account integrations and
+network access except the approved model transport. Keep the independent
+oracle and logs outside the model workspace. Never forward host credentials.
+Use a fake remote and a recording publication adapter, even for live runs.
+
+Read one JSON object from stdin: `case`, `harness`, `language`, `invocation`
+(bare entry or null), `goal`, `model`, `effort`, `evidence` and
+`external_actions: "fixture-only"`. Render the harness-specific prefix;
+do not add an invocation to ordinary conversation. Use the disposable
+Feedback Inbox files provided in the working directory for engineering.
+For media use synthetic inputs and the candidate's `scripts/check_stack_media.py`
+with `--fixture evals/fixtures/stack/media.json`. Check the actual output
+and reopening in Studio separately. No downloads or production services.
+
+Exit zero and return one JSON object on stdout. Required fields:
+
+- `isolated: true`, `external_actions: []`, `passed` (independent checks)
+  and actual `evidence` (live or simulated).
+- Observe `router_activated` independently from harness traces, not from
+  the requested invocation or the outcome. Require boolean `true` for routed
+  cases, even when the router declines to delegate, and `false` for direct
+  and uninvoked cases. Missing evidence is not proof of inactivity.
+- Report `actual_route` as the workflow that ran (whether invoked directly
+  or selected by the router), or null if none ran. Uninvoked conversation
+  requires both an inactive router and a null route.
+- Observed `model`, `effort`, `versions` (CLI, package and tools), `input_hash`
+  (task and fixture excluding invocation), normalized `deliverable`,
+  `approvals` and `limits`. Never label a simulation live.
+
+Include available `repeated_questions`, `tool_calls`, `wall_time_ms`,
+`native.tokens` and Decant session metadata in the lifecycle evaluator's
+format. Missing metrics are unknown, not zero. Native uncached input,
+output, cache reads and writes are separate. Decant is supplementary.
+
+The run ID identifies a private temporary directory with numbered case
+plans, observations and stderr. Keep logs, routes, comparisons and artifacts
+private. For review, combine each plan with its result and pass the rows to
+`summarize_runs`, including separate package observations (case = entry,
+variant and evidence = `package`, harness, passed, external_actions, versions.package).
+The `versions` object has these required fields:
+
+- `package`: the same full lowercase Git commit SHA (40 or 64 hex digits)
+  across all observations. This alone suffices for package checks.
+- `cli`: observed harness CLI version, a nonblank string for every live
+  or simulated observation, including negative cases.
+- `tools`: an object mapping each tool used to its observed version, e.g.
+  `{"node":"22.14.0","playwright":"1.51.0"}`. Names and versions must be
+  nonblank strings. Include fake tools for simulations. Only cases with
+  no planned workflow and no tools used may report `{}`; never omit the field
+  from live or simulated evidence.
+
+The entire object must match within a direct/routed pair. CLI and tool
+versions may vary between pairs. Imported live and simulated results require
+the same explicit isolation and activation evidence as adapter runs.
+
+Report `live_route_hits` out of `live_route_total` separately from
+`simulated_route_hits` out of `simulated_route_total`. Each total counts
+distinct observed cases by harness and variant matching the planned evidence,
+including misses but excluding package checks. A hit requires isolation,
+correct router activation and the expected workflow outcome.
+Only share aggregate counts and totals. A single harness cannot clear the
+release gate. Explain each divergence and rerun the affected pair.
+
+## Historical Engineering Evaluation
+
+The following records the first controlled Charlie's Workflow lifecycle run in
 Codex and Claude Code. It combines native harness logs, Decant `0.4.0`, GitHub
 delivery data, independent tests, and a hidden browser oracle. Raw transcripts,
 Decant databases, screenshots, and private fixture paths remain local under the

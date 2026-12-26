@@ -86,9 +86,30 @@ class PackageFixture:
             skill_entry(name, bundled=bundled, implicit=implicit)
         )
 
-    def write_manifest(self) -> None:
+    def add_catalog(self) -> None:
+        self.add_skill("helper")
+        self.add_skill("sample", bundled=["helper"], implicit=False, codex_explicit=True)
+        (self.root / "workflows").mkdir()
+        (self.root / "skills/sample").rename(self.root / "workflows/sample")
+        private = self.root / "packages/internal"
+        private.mkdir(parents=True)
+        (private / "SKILL.md").write_text("Private only\n", encoding="utf-8")
+        for entry in self.entries:
+            workflow = entry["name"] == "sample"
+            entry.update(
+                kind="workflow" if workflow else "helper",
+                package_path="workflows/sample" if workflow else "skills/helper",
+                harnesses=["codex", "claude", "cursor"],
+                capabilities=[],
+                resources=["packages/internal"] if workflow else [],
+                routing={},
+            )
+            entry["dependencies"]["external_required"] = []
+        self.write_manifest(version=2)
+
+    def write_manifest(self, version: int = 1) -> None:
         document = {
-            "schema_version": 1,
+            "schema_version": version,
             "name": "test-package",
             "package_version": "1.0.0",
             "skills": self.entries,
@@ -105,6 +126,134 @@ class SkillRelationshipTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.fixture.close()
+
+    def test_router_catalog_requires_complete_explicit_workflows(self) -> None:
+        relationships = load_relationships()
+        manifest = relationships.load_manifest()
+        for entry in manifest["skills"]:
+            if entry["kind"] != "workflow":
+                continue
+            for change in (
+                {"activation": {"role": "explicit-entry", "implicit": True}},
+                {"routing": {}},
+                {"routing": dict(entry["routing"], outputs=[])},
+                {"routing": dict(entry["routing"], inputs="any")},
+                {"routing": dict(entry["routing"], deliverables=[None])},
+            ):
+                with self.subTest(name=entry["name"], change=change):
+                    changed = [dict(item, **change) if item is entry else item
+                               for item in manifest["skills"]]
+                    with self.assertRaises(AssertionError):
+                        relationships.catalog(dict(manifest, skills=changed))
+
+    def test_catalog_keeps_sources_and_installs_distinct(self) -> None:
+        relationships = load_relationships()
+        self.fixture.add_catalog()
+        root = self.fixture.root
+        self.fixture.entries[1]["source"]["path"] = "upstream/unrelated"
+        self.fixture.entries[1]["required_resources"] = ["agents/openai.yaml"]
+        self.fixture.entries[1]["dependencies"]["external_required"] = [
+            {"name": "external", "version": "1.2.3"}
+        ]
+        self.fixture.write_manifest(version=2)
+        relationships.validate_activation_policies(root)
+        relationships.validate_all(root)
+        manifest = relationships.load_manifest(root)
+        entry = manifest["skills"][1]
+        self.assertEqual(relationships.source_dir(root, entry), root / "workflows/sample")
+        self.assertEqual(
+            relationships.resolve_bundled_closure(manifest, ["sample"]),
+            ["helper", "sample"],
+        )
+        index = relationships.catalog(manifest)
+        self.assertNotIn("internal", index["entries"])
+        self.assertEqual(
+            index, {"entries": {"helper": manifest["skills"][0], "sample": entry}}
+        )
+
+    def test_catalog_rejects_invalid_public_entries_and_references(self) -> None:
+        relationships = load_relationships()
+        self.fixture.add_catalog()
+        helper, workflow = self.fixture.entries
+        for changes, message in [
+            ({"name": "helper"}, "duplicate"),
+            ({"kind": "internal"}, "kind"),
+            ({"package_path": "packages/internal"}, "package_path"),
+            ({"package_path": "workflows/../skills/sample"}, "package_path"),
+            ({"resources": ["skills/helper"]}, "resource"),
+            ({"resources": ["packages/missing"]}, "resource"),
+            ({"harnesses": ["other"]}, "harnesses"),
+            ({"capabilities": "bad"}, "capabilities"),
+            ({"routing": []}, "routing"),
+        ]:
+            with self.subTest(changes=changes):
+                self.fixture.entries = [helper, {**workflow, **changes}]
+                self.fixture.write_manifest(version=2)
+                with self.assertRaisesRegex(AssertionError, message):
+                    relationships.validate_manifest_graph(self.fixture.root)
+        self.fixture.entries = [helper, workflow]
+        for key, values, message in [
+            ("external_required", [{"name": "external"}], "external_required"),
+            ("bundled", ["internal"], "missing bundled dependency"),
+            ("bundled", ["sample"], "dependency cycle"),
+        ]:
+            with self.subTest(values=values):
+                helper["dependencies"][key] = values
+                self.fixture.write_manifest(version=2)
+                with self.assertRaisesRegex(AssertionError, message):
+                    relationships.validate_manifest_graph(self.fixture.root)
+                helper["dependencies"][key] = []
+
+    def test_workflow_links_and_source_symlinks_cannot_escape(self) -> None:
+        relationships = load_relationships()
+        self.fixture.add_catalog()
+        root = self.fixture.root
+        workflow = root / "workflows/sample"
+        link = workflow / "guide.md"
+        link.write_text("[private](../../packages/internal/SKILL.md)", encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "escapes skill root"):
+            relationships.validate_markdown_links(root)
+        for path in (workflow / "alias", root / "packages/internal/alias"):
+            with self.subTest(path=path):
+                path.symlink_to(root / "skills/helper")
+                with self.assertRaisesRegex(AssertionError, "symlink"):
+                    relationships.validate_manifest_graph(root)
+                path.unlink()
+        workflow.rename(root / "outside")
+        workflow.symlink_to(root / "outside")
+        with self.assertRaisesRegex(AssertionError, "symlink"):
+            relationships.source_dir(root, self.fixture.entries[1])
+
+    def test_public_tree_cannot_expose_a_nested_private_unit(self) -> None:
+        relationships = load_relationships()
+        self.fixture.add_catalog()
+        nested = self.fixture.root / "workflows/sample/internal"
+        nested.mkdir()
+        (nested / "SKILL.md").write_text("Private\n", encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "nested SKILL.md"):
+            relationships.validate_manifest_graph(self.fixture.root)
+
+    def test_no_silent_policy_downgrade(self):
+        self.fixture.add_catalog()
+        relationships = load_relationships()
+        manifest = relationships.load_manifest(self.fixture.root)
+        manifest.pop("schema_version")
+        with self.assertRaisesRegex(AssertionError, "schema_version"):
+            relationships.catalog(manifest)
+        manifest["schema_version"] = 1
+        with self.assertRaisesRegex(AssertionError, "v2"):
+            relationships.catalog(manifest)
+
+    def test_catalog_normalizes_legacy_entries_without_mutating_manifest(self) -> None:
+        relationships = load_relationships()
+        self.fixture.add_skill("alpha")
+        self.fixture.write_manifest()
+        manifest = relationships.load_manifest(self.fixture.root)
+        entry = relationships.catalog(manifest)["entries"]["alpha"]
+        self.assertEqual(entry["package_path"], "skills/alpha")
+        self.assertEqual(entry["kind"], "helper")
+        self.assertEqual(entry["dependencies"]["external_required"], [])
+        self.assertNotIn("external_required", manifest["skills"][0]["dependencies"])
 
     def test_manifest_must_match_skill_directories(self) -> None:
         relationships = load_relationships()

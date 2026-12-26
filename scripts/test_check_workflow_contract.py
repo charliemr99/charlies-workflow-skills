@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from skill_relationships import catalog, load_manifest, source_dir
+
 
 MODULE_PATH = Path(__file__).with_name("check-workflow-contract.py")
 ROOT = MODULE_PATH.parents[1]
@@ -18,6 +20,11 @@ if SPEC is None or SPEC.loader is None:
     raise RuntimeError(f"Unable to load {MODULE_PATH}")
 CONTRACT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CONTRACT)
+ENTRIES = catalog(load_manifest(ROOT))["entries"]
+
+
+def unit(name: str) -> Path:
+    return source_dir(ROOT, ENTRIES[name])
 
 
 class RequireExplicitOnlyTests(unittest.TestCase):
@@ -199,9 +206,7 @@ class PackageCoherenceTests(unittest.TestCase):
 
     def test_charlie_routes_helpers_through_a_portable_loading_contract(self) -> None:
         helper_loading = (
-            ROOT
-            / "skills"
-            / "charlies-workflow"
+            unit("charlies-workflow")
             / "references"
             / "helper-loading.md"
         )
@@ -218,17 +223,17 @@ class PackageCoherenceTests(unittest.TestCase):
         self.assertIn("contract preserves Charlie's ownership", content)
 
     def test_public_bundle_omits_competing_executing_plans_helper(self) -> None:
-        self.assertFalse((ROOT / "skills" / "executing-plans").exists())
+        self.assertNotIn("executing-plans", ENTRIES)
 
     def test_adapted_helpers_do_not_bypass_charlie_artifact_ownership(self) -> None:
         brainstorming = (
-            ROOT / "skills" / "brainstorming" / "SKILL.md"
+            unit("brainstorming") / "SKILL.md"
         ).read_text(encoding="utf-8")
         writing_plans = (
-            ROOT / "skills" / "writing-plans" / "SKILL.md"
+            unit("writing-plans") / "SKILL.md"
         ).read_text(encoding="utf-8")
         subagents = (
-            ROOT / "skills" / "subagent-driven-development" / "SKILL.md"
+            unit("subagent-driven-development") / "SKILL.md"
         ).read_text(encoding="utf-8")
 
         self.assertNotIn("docs/superpowers/specs", brainstorming)
@@ -240,7 +245,9 @@ class PackageCoherenceTests(unittest.TestCase):
 
     def test_manifest_declares_relationship_and_activation_metadata(self) -> None:
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("schema_version"), 1)
+        self.assertEqual(manifest.get("schema_version"), 2)
+        self.assertEqual(unit("charlies-workflow"), ROOT / "skills/charlies-workflow")
+        self.assertEqual(ENTRIES["charlies-workflow"]["kind"], "workflow")
         self.assertRegex(manifest.get("package_version", ""), r"^\d+\.\d+\.\d+$")
         for skill in manifest["skills"]:
             with self.subTest(skill=skill.get("name")):
@@ -251,6 +258,7 @@ class PackageCoherenceTests(unittest.TestCase):
                 self.assertIn("dependencies", skill)
                 self.assertIn("bundled", skill["dependencies"])
                 self.assertIn("external_optional", skill["dependencies"])
+                self.assertIn("external_required", skill["dependencies"])
                 self.assertIn("source", skill)
 
     def test_manifest_records_exact_adaptation_provenance(self) -> None:
@@ -271,10 +279,16 @@ class PackageCoherenceTests(unittest.TestCase):
             "using-git-worktrees": False,
             "subagent-driven-development": True,
         }
-        self.assertEqual(actual, expected)
+        for name, adapted in expected.items():
+            with self.subTest(name=name):
+                self.assertIs(actual[name], adapted)
+                self.assertEqual(ENTRIES[name]["harnesses"], ["codex", "claude", "cursor"])
+                if name != "charlies-workflow":
+                    self.assertEqual(ENTRIES[name]["kind"], "helper")
 
     def test_source_frontmatter_stays_within_both_validator_schemas(self) -> None:
-        for skill_file in sorted((ROOT / "skills").glob("*/SKILL.md")):
+        for name in ENTRIES:
+            skill_file = unit(name) / "SKILL.md"
             with self.subTest(skill=skill_file.parent.name):
                 frontmatter = skill_file.read_text(encoding="utf-8").split(
                     "---", 2
@@ -282,7 +296,7 @@ class PackageCoherenceTests(unittest.TestCase):
                 self.assertNotIn("compatibility:", frontmatter)
 
     def test_vendored_ui_resources_use_repository_line_endings(self) -> None:
-        skill_root = ROOT / "skills" / "ui-ux-pro-max"
+        skill_root = unit("ui-ux-pro-max")
         resources = [
             *sorted((skill_root / "data").rglob("*")),
             *sorted((skill_root / "scripts").rglob("*")),

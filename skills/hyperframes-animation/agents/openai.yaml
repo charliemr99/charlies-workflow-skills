@@ -1,0 +1,6 @@
+interface:
+  display_name: "HyperFrames Animation"
+  short_description: "Support a local HyperFrames edit"
+  default_prompt: "Use $hyperframes-animation for the authorized local task."
+policy:
+  allow_implicit_invocation: false

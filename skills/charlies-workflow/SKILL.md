@@ -1,13 +1,17 @@
 ---
 name: charlies-workflow
-description: Use when the user explicitly invokes $charlies-workflow for a greenfield project, MVP, feature, bug fix, refactor, UI change, or PR-ready implementation workflow
+description: Use only for explicit $charlies-workflow invocation or verified delegation from explicitly invoked $charlies-stack for a greenfield project, MVP, feature, bug fix, refactor, UI change, or PR-ready implementation workflow
 license: MIT
 ---
 
 # Charlies Workflow
 
 Deliver the requested outcome with rigor proportional to risk. This skill is
-opt-in: use it only when explicitly invoked as `$charlies-workflow`.
+opt-in: enter directly via explicit `$charlies-workflow` without requiring Stack,
+or by verified delegation to this installation within an explicit
+`$charlies-stack` request. Never activate implicitly or invoke Stack in return.
+Reuse applicable handoff decisions and evidence within the authorized scope;
+return artifact identities, exact HEAD, results and pending work to the caller.
 Select the track, tier, context, helpers, and checks automatically; the user
 never needs to request a Small or token-saving mode.
 

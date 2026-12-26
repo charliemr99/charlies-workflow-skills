@@ -1,0 +1,6 @@
+interface:
+  display_name: "Tatirou's Content Workflow"
+  short_description: "Edit recorded takes in HyperFrames Studio"
+  default_prompt: "Use $tatirous-content-workflow to prepare an editable Studio project from my recorded takes."
+policy:
+  allow_implicit_invocation: false

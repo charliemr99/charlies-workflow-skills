@@ -1,0 +1,6 @@
+interface:
+  display_name: "Viral Captions And Ctas"
+  short_description: "Review short-form editorial copy locally"
+  default_prompt: "Use $viral-captions-and-ctas for the authorized local task."
+policy:
+  allow_implicit_invocation: false

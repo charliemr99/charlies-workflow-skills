@@ -4,7 +4,10 @@ This package is Codex-first and portable by the Agent Skills format. The source
 skills stay within the strict Agent Skills frontmatter schema; harness-specific
 invocation extensions are added only to installed copies.
 
-## Harness Matrix
+The v2.0.0 archive supports **Codex only**. The following matrix describes
+source adapters, not the archive. The CLI in the archive rejects other targets.
+
+## Source Harness Matrix
 
 | Harness | Project discovery root | User discovery root | Explicit invocation | Installer behavior |
 |---|---|---|---|---|
@@ -17,9 +20,59 @@ Codex adapter unless `--harness claude` or `--harness cursor` is supplied.
 Legacy Codex locations remain available through an explicit custom target, but
 the package defaults to the current shared `.agents/skills` root.
 
+## Future Cross-Harness Release Targets
+
+These are **required checks, not results**. Live verification is pending.
+No current direct/routed model comparison is claimed.
+
+| Entry | Codex | Claude Code | Cursor |
+| --- | --- | --- | --- |
+| Stack | Live routing and inactivity | Live routing and inactivity | Package |
+| Engineering | Live pair | Live pair | Package |
+| Content | Live pair | Live pair | Package |
+| Tatirou | Edit, reopen and verify | Package | Package |
+| Mode | Opt-in coexistence and resume | Excluded | Excluded |
+| Publishing | Simulated confirmation only | Excluded | Excluded |
+
+Package means installation and contract checks only, not discovery or execution.
+Treat package-only combinations as experimental and keep them out of default
+profiles. Check registration separately in a clean project using the prefix
+above and the catalog name. A failed explicit-only policy excludes that
+entry on that harness and blocks any required combination. Do not silently
+switch harnesses or workflows.
+
+## Catalog and Paths
+
+Manifest v2 keeps public workflows and helpers in `skills[]`. Each
+`package_path` is relative to the checkout, not to the upstream `source.path`.
+New workflows live in `workflows/<name>`; helpers live in `skills/<name>`.
+The explicit workflow [charlies-workflow](../skills/charlies-workflow/SKILL.md)
+keeps its historical source directory for pinned consumers. Version 1 manifests
+still resolve from `skills/<name>`. Both layouts install flat at
+`<target>/<name>` with bundled dependencies first. Without a selector, the
+v2 installer selects the original 13 skills, not every new catalog entry.
+
+`required_resources` names files inside a unit. In contrast, `resources`
+identifies private paths under `packages/`, never public skills or bundled
+dependencies. The historical 13 units need no private packages or required
+external installations. `dependencies.external_required` records name/version
+pairs; optional dependencies remain separate. Unresolved requirements
+block installation. The installer does not download dependencies.
+
+Mode installs a verified archive inside its wrapper. On first authorized
+use it materializes private resources and journals in a separate
+`.charlies-mode` directory beside the discovery root or outside an
+unignored Git project. Its location is pinned in the receipt. Removing the
+wrapper preserves these private files. Reinstall the same build at the same
+destination to resume. Never commit or share that state.
+
+Default validation checks both public source trees. Use
+`scripts/validate.sh --skills-dir <directory>` for a flat tree of strict
+Agent Skills copies, before any harness-only frontmatter extensions.
+
 ## Invocation Policy
 
-`charlies-workflow` and standalone Hallmark are explicit-only. Codex policy is
+All public workflows and standalone Hallmark are explicit-only. Codex policy is
 declared in each skill's `agents/openai.yaml`. Claude Code and Cursor receive
 their equivalent top-level extension only after copying. Routed helpers remain
 available for the parent workflow to select without disabling model invocation.
@@ -32,7 +85,8 @@ The canonical lifecycle fixture is synthetic and labels itself
 `deterministic-contract-fixture`; it cannot claim a model, browser, GitHub, or
 harness actually performed the work.
 
-Real Codex and Claude Code lifecycle runs have been measured; Cursor remains
+Real Codex and Claude Code lifecycle runs have been measured for the historical
+engineering workflow only; Cursor remains
 pending. On 2026-08-23, Codex CLI `0.149.0-alpha.4.1` and Claude Code `2.1.132`
 both completed discovery, spec approval, a separate plan, TDD delivery,
 three-viewport browser verification, cleanup, and real draft PR publication

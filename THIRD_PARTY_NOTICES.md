@@ -2,6 +2,48 @@
 
 This repository vendors skills from multiple sources. Repo-owned packaging files are MIT licensed under `LICENSE`. Vendored third-party content remains under its original license.
 
+## Charlie's Mode
+
+The private Pstack adaptation includes Lauren Tan's MIT-licensed work.
+See [provenance and changes](packages/pstack/PROVENANCE.md) and the
+[full license](packages/pstack/LICENSE), also included in Mode's private archive.
+
+## Stack source review (inventory only)
+
+The [source inventory](docs/source-inventory.md) distinguishes the input
+trees from the files actually redistributed. Paths below refer to the
+[transfer snapshot](https://github.com/charliemr99/charlies-content-production-skills/tree/317aa3596469e6433101f613e7ef627c76ec71c9)
+and its `THIRD_PARTY_NOTICES.md`. The per-skill mapping is in
+[stack-baseline.json](evals/stack-baseline.json).
+
+| Source | License evidence at that revision |
+| --- | --- |
+| heygen-com/hyperframes | Apache-2.0: `licenses/HYPERFRAMES-APACHE-2.0.txt` |
+| coreyhaines31/marketingskills | MIT: `licenses/MARKETINGSKILLS-MIT.txt` |
+| vyralcontent/content-skills | MIT: `licenses/CONTENT-SKILLS-MIT.txt` |
+| emilkowalski/skills | MIT: `licenses/EMILKOWALSKI-SKILLS-MIT.txt` |
+| bradautomates/claude-video | MIT: `payload/codex-skills/watch/LICENSE` |
+| openai/skills (Playwright pair) | Apache-2.0: each helper's `LICENSE.txt` and `NOTICE.txt`. Retain the existing copies and Microsoft attribution below. |
+| charliemr99/charlies-workflow-skills | MIT: `payload/codex-skills/charlies-content-workflow/PACKAGE_LICENSE.txt` and sibling `PACKAGE_THIRD_PARTY_NOTICES.md` match the source package. |
+| Tatirou transfer copy | Maintainer attribution only. No explicit license identified; excluded. |
+
+Mode is a separate MIT adaptation of cursor/plugins Pstack. The source
+`pstack/LICENSE` and `harness/pstack/claude-code/LICENSE` are byte-identical;
+the copy in the Mode archive preserves both. No Claude Code adapter from
+that source is included.
+
+## Media and editorial helpers
+
+From the transfer revision above, the eleven editing units listed in the
+[editing chain](docs/source-inventory.md#editing-chain-for-p09) derive from
+heygen-com/hyperframes, Copyright 2026 HeyGen, Inc., Apache-2.0.
+`viral-hooks` and `viral-captions-and-ctas` derive from
+vyralcontent/content-skills, Copyright (c) 2026 Vyral, MIT. Each helper
+includes the original license and a NOTICE.txt identifying the source tree
+and changes for explicit, offline use. Font and sound effect assets are
+not distributed. Tatirou is independently authored under the repository
+license; no files from the unlicensed workflow are included.
+
 ## OpenAI Skill Validator
 
 The repository includes the OpenAI `skill-creator` `quick_validate.py` script,
